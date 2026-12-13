@@ -98,8 +98,8 @@ export default class Polygon {
     const center = this.getCenter();
     const side = Math.sqrt(this.getArea());
     const compact = side < 75;
-    const inset = compact ? 1.45 : 2.8;
-    const radius = compact ? 5 : 13;
+    const inset = compact ? 1.4 : 3;
+    const radius = compact ? 6 : 17;
     const points = this.vertices.map(p => {
       const dx = center.x - p.x, dy = center.y - p.y;
       const f = Math.min(0.2, inset / Math.max(1, Math.hypot(dx, dy)));
@@ -281,84 +281,25 @@ export default class Polygon {
     ctx.scale(scale, scale);
     ctx.translate(-center.x, -center.y);
 
-    if (!appearance && this.isHinted) {
-      ctx.shadowColor = scheme.accent;
-      ctx.shadowBlur = 25 * this.hintGlowIntensity;
-    } else if (!appearance && this.isEagleEyeHighlighted) {
-      ctx.shadowColor = scheme.accent;
-      ctx.shadowBlur = 25 * this.eagleEyeGlowIntensity;
-    }
-
-    const { compact } = this.getTile();
     const index = (this.number - 1) % scheme.numberColors.length;
-    const edge = this.isClicked ? '#069572' : appearance ? appearance.edge : scheme.numberEdges[index];
+    const hinted = !appearance && (this.isHinted || this.isEagleEyeHighlighted || this.isHighlighted);
     this.traceTile(ctx);
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = edge;
-    ctx.lineWidth = compact ? 2.2 : 4;
-    ctx.stroke();
-
-    let fillColor;
-    if (this.isClicked) {
-      fillColor = appearance ? appearance.clicked : stateColors.clicked;
-    } else if (appearance) {
-      fillColor = appearance.cell;
-    } else if (this.isEagleEyeHighlighted) {
-      fillColor = this.interpolateColor(scheme.accent, '#6EE7B7', this.eagleEyeGlowIntensity);
-    } else if (this.isHinted) {
-      const intensity = this.hintGlowIntensity;
-      fillColor = this.interpolateColor(scheme.accent, '#6EE7B7', intensity);
-    } else if (this.isHighlighted) {
-      fillColor = stateColors.highlighted;
-    } else {
-      fillColor = scheme.numberFaces[index];
-    }
-    
-    ctx.fillStyle = fillColor;
+    if (this.isClicked) ctx.fillStyle = stateColors.clicked;
+    else if (appearance) ctx.fillStyle = appearance.cell;
+    else if (hinted) ctx.fillStyle = scheme.secondary;
+    else ctx.fillStyle = scheme.numberFaces[index];
     ctx.fill();
-
     if (this.isError) {
-      ctx.fillStyle = `rgba(239, 68, 68, ${this.errorAlpha})`;
+      ctx.fillStyle = 'rgba(255, 93, 117, ' + this.errorAlpha + ')';
       ctx.fill();
     }
-
-    ctx.shadowBlur = 0;
-    ctx.shadowColor = 'rgba(0, 0, 0, 0)';
-
-    ctx.strokeStyle = this.isClicked ? '#FFFFFF42' : '#FFFFFFC7';
-    ctx.lineWidth = compact ? 0.9 : 2;
-    ctx.stroke();
-
-    if (!appearance && this.isHinted) {
-      ctx.strokeStyle = `rgba(16, 185, 129, ${0.5 + this.hintGlowIntensity * 0.5})`;
-      ctx.lineWidth = 3;
-      ctx.stroke();
-    } else if (!appearance && this.isEagleEyeHighlighted) {
-      ctx.strokeStyle = `rgba(16, 185, 129, ${0.5 + this.eagleEyeGlowIntensity * 0.5})`;
-      ctx.lineWidth = 3;
+    if (hinted) {
+      const intensity = this.reducedMotion ? 1 : Math.max(this.hintGlowIntensity, this.eagleEyeGlowIntensity);
+      ctx.strokeStyle = scheme.primary;
+      ctx.lineWidth = 1.5 + intensity * 2;
       ctx.stroke();
     }
-    
     ctx.restore();
-  }
-
-  interpolateColor(color1, color2, factor) {
-    const hex1 = color1.replace('#', '');
-    const hex2 = color2.replace('#', '');
-    
-    const r1 = parseInt(hex1.substr(0, 2), 16);
-    const g1 = parseInt(hex1.substr(2, 2), 16);
-    const b1 = parseInt(hex1.substr(4, 2), 16);
-    
-    const r2 = parseInt(hex2.substr(0, 2), 16);
-    const g2 = parseInt(hex2.substr(2, 2), 16);
-    const b2 = parseInt(hex2.substr(4, 2), 16);
-    
-    const r = Math.round(r1 + (r2 - r1) * factor);
-    const g = Math.round(g1 + (g2 - g1) * factor);
-    const b = Math.round(b1 + (b2 - b1) * factor);
-    
-    return `rgb(${r}, ${g}, ${b})`;
   }
 
   // 所有盖住的格子使用同一个闭眼图案，不泄露数字的颜色或位数。
@@ -397,11 +338,11 @@ export default class Polygon {
     ctx.save();
     ctx.translate(x + this.shakeOffset.x, y + this.shakeOffset.y);
     if (!this.reducedMotion && this.scale !== 1) ctx.scale(this.scale, this.scale);
-    ctx.font = '800 ' + font + 'px "Arial Rounded MT Bold", Arial, sans-serif';
+    ctx.font = 'bold ' + font + 'px "Helvetica Neue", Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const colors = getCachedScheme().numberColors;
-    ctx.fillStyle = this.isClicked ? cachedStateColors.textClicked : colors[(this.number - 1) % colors.length];
+    ctx.fillStyle = this.isClicked ? '#073B31' : dense ? colors[(this.number - 1) % colors.length] : getCachedScheme().text;
     if (!this.isClicked && (this.isHinted || this.isEagleEyeHighlighted)) ctx.fillStyle = '#0A4038';
     ctx.fillText(String(this.number), 0, 0.04 * font, tile.maxWidth);
     ctx.restore();

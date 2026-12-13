@@ -29,6 +29,32 @@ for (const [w, h, top, bottom] of [[320, 568, 64, 0], [375, 812, 0, 0], [393, 85
     assert.ok(b.height >= 44 && b.width >= 44);
   };
   ui.initMenu();
+  assert.equal(new Set(ui.buttons.slice(1).map(b => b.y)).size, 1, 'Secondary actions share one row');
+  fits(ui.modeSwitcher);
+  const { x, width, y, height } = ui.modeSwitcher;
+  const switchY = y + height / 2;
+  ui.beginHomePress(x + width * 5 / 6, switchY);
+  ui.releaseHomePress(x + width * 5 / 6, switchY);
+  assert.equal(ui.gameMode, 'memory', 'A first tap should work before the first draw');
+  ui.beginHomePress(x + width / 6, switchY);
+  ui.releaseHomePress(x + width / 6, switchY);
+  assert.equal(ui.gameMode, 'timed');
+  const sounds = [];
+  ui.onSoundChange = value => sounds.push(value);
+  const sound = center(ui.soundButton);
+  assert.ok(ui.soundButton.width >= 44 && ui.soundButton.height >= 44);
+  assert.ok(sound[0] <= w - 22 && sound[1] >= 22);
+  if (area.menuButton) assert.ok(sound[0] + 22 <= w - 104);
+  ui.beginHomePress(...sound);
+  ui.releaseHomePress(...center(ui.buttons[0]));
+  assert.deepEqual(sounds, []);
+  ui.beginHomePress(...sound);
+  assert.deepEqual(sounds, []);
+  ui.releaseHomePress(...sound);
+  assert.deepEqual(sounds, [false]);
+  ui.beginHomePress(...sound);
+  ui.releaseHomePress(...sound);
+  assert.deepEqual(sounds, [false, true]);
   ui.render(ctx, 'menu', 1, 10, 10, 1);
   ui.buttons.forEach(fits);
   fits(ui.modeSwitcher);
@@ -70,6 +96,18 @@ for (const [w, h, top, bottom] of [[320, 568, 64, 0], [375, 812, 0, 0], [393, 85
   ui.releaseHomePress(...center(menu));
   assert.equal(ui.clickedButton, null);
 
+  ui.hideModalImmediate();
+  ui.triggerEggEffect(10000);
+  ui.renderEggEffect(ctx);
+  assert.ok(ctx.labels.includes('+10,000'));
+  fits(ui.eggCloseButton);
+  ui.beginHomePress(...center(ui.eggCloseButton));
+  ui.releaseHomePress(0, 0);
+  assert.ok(ui.eggTriggered);
+  ui.beginHomePress(...center(ui.eggCloseButton));
+  ui.releaseHomePress(...center(ui.eggCloseButton));
+  assert.equal(ui.eggTriggered, false);
+
   const generator = new BubbleGenerator(w, h, { safeArea: area });
   for (const count of [10, 100]) {
     for (const cell of generator.generatePolygons(count, 'normal', 18)) {
@@ -81,7 +119,7 @@ for (const [w, h, top, bottom] of [[320, 568, 64, 0], [375, 812, 0, 0], [393, 85
     }
   }
 }
-console.log('Candy UI: phone to tablet, mascot, stable cells, press cancellation and record layout passed');
+console.log('Game UI: phone to tablet, mascot, stable cells, press cancellation and record layout passed');
 
 // Thin diagonal cells can pass a simple width/height test even when the ink crosses an edge.
 for (const seed of [5, 14, 15, 16]) {

@@ -164,7 +164,10 @@ for (const [width, height] of [[320, 568], [375, 667], [393, 852], [768, 1024], 
   assert.ok(start.y >= switcherY + switcherHeight + 8);
   assert.ok(ui.buttons[1].y >= start.y + start.height + 8);
   assert.ok(ui.buttons.at(-1).y + ui.buttons.at(-1).height <= height - safeArea.bottom);
-  Object.assign(ui.modeSwitcher, { x: start.x, width: menuWidth, y: switcherY, height: switcherHeight });
+  assert.equal(ui.modeSwitcher.x, start.x);
+  assert.equal(ui.modeSwitcher.width, menuWidth);
+  assert.equal(ui.modeSwitcher.y, switcherY);
+  assert.equal(ui.modeSwitcher.height, switcherHeight);
   const x = start.x + menuWidth * 5 / 6;
   ui.beginHomePress(x, switcherY + 20);
   assert.equal(ui.gameMode, 'timed');

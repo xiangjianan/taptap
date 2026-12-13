@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { prefersReducedMotion } from '../js/visualTheme.js';
 import { getColorScheme } from '../js/constants/colors.js';
+import UI from '../js/ui.js';
 import TapEffects from '../js/tapEffects.js';
 import Polygon from '../js/polygon.js';
 function luminance(hex) {
@@ -14,20 +15,32 @@ function contrast(a, b) {
   return (values[0] + 0.05) / (values[1] + 0.05);
 }
 const scheme = getColorScheme();
-assert.equal(scheme.id, 'pop-candy');
-assert.equal(scheme.background, '#FFFAF5');
-assert.equal(scheme.buttonPrimary, '#F97316');
+assert.equal(scheme.id, 'find-100');
+assert.equal(scheme.background, '#F4F5FA');
+assert.equal(scheme.buttonPrimary, '#354DFF');
 assert.ok(contrast(scheme.text, scheme.background) >= 4.5);
 assert.ok(contrast(scheme.textSecondary, scheme.background) >= 4.5);
-const candyEffects = new TapEffects({ reducedMotion: false });
-candyEffects.emit({ x: 10, y: 10 }, 1);
-assert.equal(candyEffects.bursts.at(-1).color, scheme.accent);
-candyEffects.emit({ x: 10, y: 10 }, 10);
-assert.equal(candyEffects.bursts.at(-1).color, scheme.accent);
-candyEffects.emit({ x: 10, y: 10 }, 15);
-assert.equal(candyEffects.bursts.at(-1).color, scheme.accent);
-candyEffects.emitContact({ x: 10, y: 10 }, 'ui');
-assert.equal(candyEffects.contacts.at(-1).color, scheme.buttonPrimary);
+const ui = new UI(375, 812);
+const modeColors = new Set();
+for (const mode of ['timed', 'untimed', 'memory']) {
+  ui.setGameMode(mode);
+  modeColors.add(ui.activeMode.color);
+  assert.ok(contrast(scheme.textLight, ui.activeMode.color) >= 4.5, 'White button labels must contrast with ' + mode);
+}
+assert.equal(modeColors.size, 3);
+scheme.numberFaces.forEach((face, i) => {
+  assert.ok(contrast(scheme.text, face) >= 4.5);
+  assert.ok(contrast(scheme.numberColors[i], face) >= 4.5);
+});
+const tapEffects = new TapEffects({ reducedMotion: false });
+tapEffects.emit({ x: 10, y: 10 }, 1);
+assert.equal(tapEffects.bursts.at(-1).color, scheme.accent);
+tapEffects.emit({ x: 10, y: 10 }, 10);
+assert.equal(tapEffects.bursts.at(-1).color, scheme.accent);
+tapEffects.emit({ x: 10, y: 10 }, 15);
+assert.equal(tapEffects.bursts.at(-1).color, scheme.accent);
+tapEffects.emitContact({ x: 10, y: 10 }, 'ui');
+assert.equal(tapEffects.contacts.at(-1).color, scheme.buttonPrimary);
 globalThis.window = { matchMedia: () => ({ matches: true }) };
 assert.ok(prefersReducedMotion());
 const effects = new TapEffects();
@@ -43,4 +56,4 @@ assert.equal(polygon.getEdgeBulge(), 0);
 polygon.shake();
 assert.equal(polygon.shakeTime, 0);
 delete globalThis.window;
-console.log('Visual theme: original candy palette, matching effects, text contrast and reduced-motion behavior passed');
+console.log('Visual theme: poster palette, matching effects, text contrast and reduced-motion behavior passed');

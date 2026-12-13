@@ -59,14 +59,14 @@ for (const [width, height] of [[375, 812], [768, 1024], [1024, 768]]) {
   assert.equal(sample.bgPhase, phase);
   assert.equal(sample.bgParticles.length, 0);
 }
-console.log('Candy layout: phone, tablet, desktop and reduced-motion background passed');
+console.log('Menu layout: phone, tablet, desktop and reduced-motion background passed');
 
 const restart = new UI(375, 812);
 restart.isPaused = true;
 restart.initGame();
 assert.equal(restart.isPaused, false, 'Restarted UI must not retain its paused overlay');
-assert.equal(restart.getScheme().id, 'pop-candy');
-console.log('Candy UI: original theme and pause recovery passed');
+assert.equal(restart.getScheme().id, 'find-100');
+console.log('Game UI: theme and pause recovery passed');
 
 const notices = new UI(375, 812);
 notices.showAchievementNotification([{ name: '火热' }, { name: '燃烧' }]);
@@ -125,7 +125,7 @@ for (const intensity of [0, 0.65, 1, 1.5, 2]) {
     createRadialGradient() { throw Error('Combo background must not create a central radial halo'); },
     fillRect() {}
   });
-  assert.equal(linearLayers, 1, 'Warm flowing background remains without a central halo');
+  assert.equal(linearLayers, 1, 'Subtle flowing background remains without a central halo');
 }
 console.log('Combo background: all intensities retain flowing colors without a central radial halo');
 

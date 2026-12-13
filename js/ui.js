@@ -2,12 +2,14 @@ import { getColorScheme, MEMORY_COVER } from './constants/colors.js';
 import { ROUND_SIZES, RELAY_TOTAL, MAX_HEARTS } from './memoryRelay.js';
 import TapEffects from './tapEffects.js';
 import { prefersReducedMotion } from './visualTheme.js';
-import { backdrop, bunny, confetti, icon, ivory, keycap, label, orange, oval, paws, pill, ramp, star, title } from './candyArt.js';
+import { bunny, buttonFace, confetti, icon, label, oval, pill, poster } from './gameArt.js';
 
+const { text: ink, textSecondary: muted, primary: blue, background: cloud, border: line } = getColorScheme();
+const white = '#FFFFFF';
 const MODES = [
-  { id: 'timed', label: '限时模式', colors: orange, tip: '从 1 开始按顺序点，点对加时，点错扣时' },
-  { id: 'untimed', label: '自由模式', colors: ['#32CFA2', '#0DA887', '#078372'], tip: '没有倒计时，慢慢找出 1 到 100' },
-  { id: 'memory', label: '记忆接力', colors: ['#AC83FF', '#8350EB', '#6736C5'], tip: '先记住位置，点 1 盖牌，再凭记忆往下找' }
+  { id: 'timed', label: '限时模式', color: blue, tip: '从 1 开始按顺序点，点对加时，点错扣时' },
+  { id: 'untimed', label: '自由模式', color: '#007969', tip: '没有倒计时，慢慢找出 1 到 100' },
+  { id: 'memory', label: '记忆接力', color: MEMORY_COVER.ink, tip: '先记住位置，点 1 盖牌，再凭记忆往下找' }
 ];
 
 export default class UI {
@@ -56,7 +58,7 @@ export default class UI {
 
     this.eggTriggered = false;
     this.eggTriggerTime = 0;
-    this.eggTriggerDuration = 5.0;
+    this.eggReward = '';
     this.eggCloseButton = null;
 
     this.gameState = 'menu';
@@ -66,6 +68,7 @@ export default class UI {
 
     this.menuAnimation = 0;
     this.mascotWink = 0;
+    this.soundEnabled = true;
     this.modePosition = null;
     
     this.gameMode = 'timed';
@@ -166,107 +169,59 @@ export default class UI {
     return getColorScheme();
   }
 
-  roundRect(ctx, x, y, width, height, radius) {
-    if (radius === 0) {
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + width, y);
-      ctx.lineTo(x + width, y + height);
-      ctx.lineTo(x, y + height);
-      ctx.closePath();
-    } else {
-      ctx.beginPath();
-      ctx.moveTo(x + radius, y);
-      ctx.lineTo(x + width - radius, y);
-      ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
-      ctx.lineTo(x + width, y + height - radius);
-      ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
-      ctx.lineTo(x + radius, y + height);
-      ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
-      ctx.lineTo(x, y + radius);
-      ctx.quadraticCurveTo(x, y, x + radius, y);
-      ctx.closePath();
-    }
-  }
-
-  drawBrutalismRect(ctx, x, y, width, height, fillColor, options = {}) {
-    const scheme = this.getScheme();
-    const radius = options.radius !== undefined ? options.radius : 18;
-
-    if (options.shadowOffset > 0) {
-      ctx.shadowColor = scheme.shadow;
-      ctx.shadowBlur = options.shadowOffset * 2;
-      ctx.shadowOffsetY = options.shadowOffset;
-    }
-
-    ctx.fillStyle = fillColor;
-    this.roundRect(ctx, x, y, width, height, radius);
-    ctx.fill();
-
-    ctx.shadowBlur = 0;
-    ctx.shadowOffsetY = 0;
-    ctx.shadowColor = 'transparent';
-
-    if (options.borderWidth > 0) {
-      ctx.strokeStyle = scheme.glassBorder;
-      ctx.lineWidth = options.borderWidth;
-      this.roundRect(ctx, x, y, width, height, radius);
-      ctx.stroke();
-    }
+  get activeMode() {
+    return MODES.find(m => m.id === this.gameMode) || MODES[0];
   }
 
   drawMenuButton(ctx, button, hover, held, alpha) {
     const { id, x, y, width: w, height: h, text } = button;
-    const primary = id === 'start';
-    const cx = x + w / 2;
+    const cx = x + w / 2, cy = y + h / 2;
     ctx.save();
     ctx.globalAlpha = alpha;
     if (!this.reducedMotion) {
-      const scale = this.tapFeedback.getButtonScale(id) ?? (hover && !held ? 1.015 : 1);
-      ctx.translate(cx, y + h / 2);
+      const scale = this.tapFeedback.getButtonScale(id) ?? (held ? 0.969 : 1);
+      ctx.translate(cx, cy);
       ctx.scale(scale, scale);
-      ctx.translate(-cx, -y - h / 2);
+      ctx.translate(-cx, -cy);
     }
-    if (primary) {
-      const cy = keycap(ctx, x, y, w, h, orange, held, h / 2, 6);
-      const size = Math.round(h * 0.37);
-      pill(ctx, x + 18, cy - h * 0.34, w - 36, h * 0.32, h * 0.18, ramp(ctx, cy - h * 0.34, h * 0.32, '#FFFFFF4D', '#FFFFFF00'));
-      oval(ctx, x + 25, cy - h * 0.18, 5, 3, '#FFEEA7');
-      icon(ctx, 'play', cx - size * 2.26, cy, size, 'white');
-      label(ctx, text, cx + size * 0.65, cy + 2, size, '#C9420F', w - 90, 900);
-      label(ctx, text, cx + size * 0.65, cy, size, 'white', w - 90, 900);
+    if (id === 'start') {
+      buttonFace(ctx, x, y, w, h, this.activeMode.color, held, h / 2);
+      label(ctx, text, cx - 15, cy, h < 58 ? 18 : 20, white, w - 70, 700);
+      icon(ctx, 'arrow', cx + (h < 58 ? 42 : 48), cy, 23, white);
     } else {
-      const cy = keycap(ctx, x, y, w, h, button.colors, held, Math.min(h * 0.32, 21));
-      const compact = h < 79;
-      const size = Math.round(Math.min(w * 0.107, h * 0.26, 18));
-      const iconSize = Math.min(compact ? w * 0.245 : 52, h * (compact ? 0.62 : 0.49));
-      icon(ctx, button.icon, compact ? x + w * 0.22 : cx, compact ? cy : cy - size * 0.68, iconSize);
-      label(ctx, text, compact ? x + w * 0.63 : cx, compact ? cy : cy + h * 0.27,
-        size, '#503B4D', w * (compact ? 0.57 : 0.9));
+      const color = hover || held ? this.activeMode.color : ink;
+      if (held) oval(ctx, cx, cy - 11, 21, 21, cloud);
+      icon(ctx, button.icon, cx, cy - 11, h < 60 ? 23 : 25, color);
+      label(ctx, text, cx, cy + 17, w < 76 ? 13 : 14, color, w - 3, 500);
     }
     ctx.restore();
   }
 
-  drawModeSwitcher(ctx, x, y, width, height) {
-    Object.assign(this.modeSwitcher, { x, y, width, height });
+  drawModeSwitcher(ctx) {
+    const { x, y, width, height, clickedSegment, hoveredSegment } = this.modeSwitcher;
     const w = width / MODES.length;
-    const index = MODES.findIndex(mode => mode.id === this.gameMode);
-    const slot = this.modePosition ?? index;
+    const slot = this.modePosition ?? MODES.indexOf(this.activeMode);
     const cy = y + height / 2;
-    const radius = Math.min(height / 2, 22);
-
-    pill(ctx, x, y, width, height, radius, '#FFFDF6', '#E9CBA7', 2);
-    pill(ctx, x + 4 + slot * w, y + 4, w - 8, height - 8, radius - 4,
-      ramp(ctx, y, height, ...MODES[index].colors), MODES[index].colors[2]);
-    MODES.forEach(({ id, label: text }, i) => {
-      const active = Math.abs(i - slot) < 0.5;
-      const color = active ? 'white' : '#66505C';
-      const size = Math.min(17, Math.floor((w - 16) / 5.6));
-      const center = x + w * (i + 0.5);
-      const dy = id === this.modeSwitcher.clickedSegment ? 2 : 0;
-      icon(ctx, id, center - size * 2.1, cy + dy, size * 1.48, color);
-      label(ctx, text, center + size * 0.8, cy + dy, size, color);
+    const size = Math.min(16, Math.floor((w - 16) / 6.25));
+    const drawTab = ({ id, label: text }, i, selected = false) => {
+      const color = selected ? white : clickedSegment === id || hoveredSegment === id ? ink : muted;
+      const cx = x + w * (i + 0.5);
+      const ty = cy + (id === clickedSegment ? 1 : 0);
+      icon(ctx, id, cx - size * 2.17, ty, size * 1.26, color);
+      label(ctx, text, cx + size * 0.77, ty, size, color, 4.15 * size, selected ? 700 : 500);
+    };
+    pill(ctx, x, y, width, height, height / 2, '#EFF1F7');
+    MODES.forEach((mode, i) => {
+      if (i !== slot) drawTab(mode, i);
     });
+    // Clip the white labels to the sliding selection, including during rapid reversals.
+    ctx.save();
+    pill(ctx, x + 4 + slot * w, y + 4, w - 8, height - 8, height / 2, ink);
+    ctx.clip();
+    MODES.forEach((mode, i) => {
+      if (Math.abs(i - slot) < 1) drawTab(mode, i, true);
+    });
+    ctx.restore();
   }
 
   isPointInModeSwitcher(x, y) {
@@ -313,8 +268,9 @@ export default class UI {
     this.shakeOffset = { x: 0, y: 0 };
   }
 
-  triggerEggEffect() {
+  triggerEggEffect(amount) {
     this.eggTriggered = true;
+    this.eggReward = '+' + String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
     this.eggTriggerTime = 0;
   }
 
@@ -342,17 +298,17 @@ export default class UI {
   renderAchievementNotifications(ctx) {
     const notice = this.achievementNotifications[0];
     if (!notice || this.gameState !== 'menu' || this.hasForegroundPanel()) return;
-    const { switcherY, switcherHeight, startY, width } = this.getMenuLayout();
+    const { switcherY, switcherHeight, startY, width, margin } = this.getMenuLayout();
     const gap = startY - switcherY - switcherHeight;
     const y = startY - gap / 2;
     const w = Math.min(width, 286);
-    const x = (this.width - w) / 2;
+    const x = margin + (width - w) / 2;
     const alpha = this.reducedMotion ? 1 : notice.animation;
     ctx.save();
     ctx.globalAlpha = alpha;
     pill(ctx, x, y - gap * 0.38, w, gap * 0.76, 14, '#D4F7E9', '#84DAB7');
     icon(ctx, 'trophy', x + 24, y, Math.min(28, gap * 0.66));
-    label(ctx, '解锁成就  ·  ' + notice.achievement.name, this.width / 2 + 11, y + 1, 15, '#096851', w - 58);
+    label(ctx, '解锁成就  ·  ' + notice.achievement.name, x + w / 2 + 11, y + 1, 15, '#096851', w - 58);
     ctx.restore();
   }
 
@@ -491,110 +447,33 @@ export default class UI {
       ctx.fillText(ft.text, ft.x, ft.y + ft.offsetY);
       ctx.restore();
     }
-
-    if (this.eggTriggered) this.renderEggEffect(ctx);
   }
 
   renderEggEffect(ctx) {
-    const scheme = this.getScheme();
-    const isMobile = this.width < 768;
-    const t = this.eggTriggerTime;
-
-    // 仅淡入
-    let alpha = Math.min(1, this.eggTriggerTime / 0.3);
-
+    const age = this.reducedMotion ? 0 : this.eggTriggerTime;
+    const cx = this.width / 2;
+    const width = Math.min(this.width - 32, 360);
+    const x = cx - width / 2;
+    const height = 274;
+    const y = (this.height + this.safeArea.top - this.safeArea.bottom - height) / 2;
     ctx.save();
-    const centerX = this.width / 2;
-    const centerY = this.height / 2;
-
-    // 柔和的全屏光晕，使用游戏主题色
-    const glowAlpha = alpha * 0.25 * (0.8 + Math.sin(t * 3) * 0.2);
-    const gradient = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, Math.min(this.width, this.height) * 0.6);
-    gradient.addColorStop(0, `rgba(99, 102, 241, ${glowAlpha})`);
-    gradient.addColorStop(0.4, `rgba(139, 92, 246, ${glowAlpha * 0.5})`);
-    gradient.addColorStop(1, `rgba(99, 102, 241, 0)`);
-    ctx.fillStyle = gradient;
+    ctx.globalAlpha = this.reducedMotion ? 1 : Math.min(1, age * 5);
+    ctx.fillStyle = 'rgba(14, 18, 48, 0.57)';
     ctx.fillRect(0, 0, this.width, this.height);
-
-    // 环绕粒子：从中心向外扩散，使用主题色
-    const particleCount = 16;
-    for (let i = 0; i < particleCount; i++) {
-      const baseAngle = (i / particleCount) * Math.PI * 2;
-      const angle = baseAngle + t * 0.8;
-      const expandPhase = Math.min(1, this.eggTriggerTime / 0.3);
-      const radius = 30 + expandPhase * (60 + i * 3) + Math.sin(t * 2 + i) * 15;
-      const x = centerX + Math.cos(angle) * radius;
-      const y = centerY + Math.sin(angle) * radius;
-      const size = (2 + Math.sin(t * 4 + i * 1.5) * 1) * alpha;
-      const particleAlpha = alpha * (0.5 + Math.sin(t * 3 + i) * 0.3);
-
-      ctx.globalAlpha = particleAlpha;
-      ctx.fillStyle = i % 3 === 0 ? scheme.accent : (i % 3 === 1 ? scheme.secondary : scheme.primary);
-      ctx.beginPath();
-      ctx.arc(x, y, Math.max(0.5, size), 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 中央卡片式提示
-    ctx.globalAlpha = alpha;
-    const cardWidth = isMobile ? 260 : 320;
-    const cardHeight = isMobile ? 170 : 190;
-    const cardX = centerX - cardWidth / 2;
-    const cardY = centerY - cardHeight / 2;
-
-    // 卡片背景
-    this.drawBrutalismRect(ctx, cardX, cardY, cardWidth, cardHeight, scheme.cardBg, {
-      shadowOffset: 6,
-      borderWidth: 3
-    });
-
-    // 顶部彩色条
-    const barColors = [scheme.primary, scheme.secondary, scheme.accent];
-    const barWidth = cardWidth / 3;
-    for (let i = 0; i < 3; i++) {
-      ctx.fillStyle = barColors[i];
-      ctx.globalAlpha = alpha * 0.8;
-      ctx.fillRect(cardX + 3 + i * barWidth, cardY + 3, barWidth, 4);
-    }
-
-    ctx.globalAlpha = alpha;
-
-    // 标题
-    ctx.fillStyle = scheme.primary;
-    ctx.font = `bold ${isMobile ? 16 : 20}px "Arial Black", Arial, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('你发现了隐藏彩蛋！', centerX, cardY + cardHeight * 0.16);
-
-    // 正文
-    ctx.fillStyle = scheme.text;
-    ctx.font = `${isMobile ? 11 : 13}px Arial, sans-serif`;
-    ctx.fillText('感谢你花时间游玩这个小游戏', centerX, cardY + cardHeight * 0.34);
-
-    // 开发者署名
-    ctx.fillStyle = scheme.textSecondary;
-    ctx.font = `${isMobile ? 10 : 12}px Arial, sans-serif`;
-    ctx.fillText('—— xiangjianan', centerX, cardY + cardHeight * 0.50);
-
-    // 奖励
-    ctx.fillStyle = scheme.buttonSuccess;
-    ctx.font = `bold ${isMobile ? 14 : 18}px "Arial Black", Arial, sans-serif`;
-    ctx.fillText('+10,000 coins', centerX, cardY + cardHeight * 0.65);
-
-    // 关闭按钮
-    const closeBtnWidth = isMobile ? 120 : 140;
-    const closeBtnHeight = isMobile ? 32 : 36;
-    const closeBtnX = centerX - closeBtnWidth / 2;
-    const closeBtnY = cardY + cardHeight - closeBtnHeight - 12;
-    this.drawBrutalismRect(ctx, closeBtnX, closeBtnY, closeBtnWidth, closeBtnHeight, scheme.primary, {
-      shadowOffset: 3,
-      borderWidth: 2
-    });
-    this.eggCloseButton = { x: closeBtnX, y: closeBtnY, width: closeBtnWidth, height: closeBtnHeight };
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = `bold ${isMobile ? 13 : 15}px Arial, sans-serif`;
-    ctx.fillText('我知道了', centerX, closeBtnY + closeBtnHeight / 2);
-
+    if (!this.reducedMotion) confetti(ctx, this.width, this.height, age);
+    const scale = Math.min(0.52, Math.max(0, (y - this.safeArea.top) / 205));
+    if (scale > 0) bunny(ctx, cx, y + 8, scale, { mood: 'won', time: age });
+    pill(ctx, x, y, width, height, 28, white);
+    label(ctx, '你发现了隐藏彩蛋！', cx, y + 40, 22, ink, width - 32, 700);
+    label(ctx, '感谢你花时间游玩这个小游戏', cx, y + 79, 15, ink, width - 36, 400);
+    label(ctx, '—— xiangjianan', cx, y + 106, 14, muted, width - 40, 400);
+    icon(ctx, 'coin', cx - 57, y + 158, 30);
+    label(ctx, this.eggReward, cx + 17, y + 159, 27, this.activeMode.color, width - 88, 700);
+    const button = { id: 'egg_close', x: x + 20, y: y + height - 68, width: width - 40, height: 48 };
+    this.eggCloseButton = button;
+    const by = buttonFace(ctx, button.x, button.y, button.width, button.height, this.activeMode.color,
+      this.isPressed(button), 24);
+    label(ctx, '我知道了', cx, by, 17, white);
     ctx.restore();
   }
 
@@ -620,57 +499,63 @@ export default class UI {
     this.showSkills = false;
     this.showScoreHistory = false;
 
-    this.buttons = this._buildMenuButtons();
+    // Install hit targets before the first animation frame, including after restarting.
+    const layout = this.getMenuLayout();
+    const { margin, switcherY, width, switcherHeight, heroX, edge, scale, soundX, toolbarY } = layout;
+    Object.assign(this.modeSwitcher, { x: margin, y: switcherY, width, height: switcherHeight });
+    this.mascotBox = { x: heroX - 85 * scale, y: edge - 205 * scale, width: 170 * scale, height: 205 * scale };
+    this.soundButton = { x: soundX - 22, y: toolbarY - 22, width: 44, height: 44 };
+    this.modePosition = MODES.indexOf(this.activeMode);
+    this.buttons = this._buildMenuButtons(layout);
   }
 
   getMenuLayout() {
-    const top = this.safeArea.menuButton ? this.safeArea.top + 4 : this.safeArea.top + 42;
-    const available = this.height - top - this.safeArea.bottom;
+    const { top, bottom, menuButton } = this.safeArea;
+    const wide = this.width >= 880 && this.width / this.height > 1.14;
+    const split = wide ? Math.round(this.width / 2) : 0;
+    const width = Math.min(this.width - split - (this.width < 360 ? 32 : 48), 420);
+    const margin = (this.width + split - width) / 2;
+    const headerBottom = menuButton ? top + 6 : top + 66;
+    const available = this.height - headerBottom - bottom;
     const compact = available < 580;
-    const width = Math.min(this.width - (this.width < 360 ? 28 : 44), 448);
-    const margin = (this.width - width) / 2;
-    const switcherHeight = compact ? 46 : 52;
-    const startButtonHeight = compact ? 52 : 64;
-    const cardGap = compact ? 10 : 14;
-    const cardHeight = Math.min(108, Math.max(46, Math.floor(available * 0.14)));
-    const tipHeight = compact ? 32 : 46;
-    const bottom = compact ? 29 : 48;
-    const fixed = switcherHeight + tipHeight + startButtonHeight + cardGap + cardHeight * 2 + bottom;
-    const titleScale = Math.min(width / 327, (available - fixed - 24) / 228);
-    const space = (available - fixed - titleScale * 228) / 3;
-    const titleY = top + space + titleScale * 170;
-    const switcherY = titleY + titleScale * 58 + space;
+    const switcherHeight = compact ? 48 : 54;
+    const startButtonHeight = compact ? 54 : 64;
+    const navHeight = compact ? 54 : 64;
+    const tipHeight = compact ? 43 : 58;
+    const block = switcherHeight + tipHeight + startButtonHeight + navHeight;
+    const gap = Math.min(66, Math.max(18, (available - block) * 0.116));
+    const padding = compact ? 21 : 37;
+    const inset = compact ? 23 : 37;
+    const edge = wide ? this.height : this.height - bottom - padding - block - gap - inset;
+    const switcherY = wide ? (this.height - block - gap) / 2 : edge + inset;
     const startY = switcherY + switcherHeight + tipHeight;
-    const cardRow1Y = startY + startButtonHeight + Math.min(space, 32);
-    return { titleY, titleScale, switcherY, switcherHeight, margin, width,
-      startY, startButtonHeight, cardRow1Y, cardGap, cardHeight, bottom };
+    const navY = startY + startButtonHeight + gap;
+    const heroWidth = split || this.width;
+    const scale = Math.max(0.28, Math.min(heroWidth / 375, (edge - headerBottom - 10) / 340, 1.85));
+    const extra = Math.max(0, (edge - headerBottom - 10) / scale - 340) * 0.56;
+    const heroX = heroWidth / 2;
+    const toolbarY = menuButton ? menuButton.top + menuButton.height / 2 : top + 38;
+    const soundX = menuButton ? (menuButton.left ?? this.width - 104) - 32 : this.width - 38;
+    return { wide, split, width, margin, edge, heroX, scale, extra, toolbarY, soundX,
+      switcherY, switcherHeight, startY, startButtonHeight, navY, navHeight };
   }
 
-  _buildMenuButtons() {
-    const { margin, width, startButtonHeight, startY, cardRow1Y, cardGap, cardHeight } = this.getMenuLayout();
-    const cardWidth = (width - cardGap) / 2;
-    const cards = [
-      ['instructions', '游戏规则', 'book', '#E0F4FF', '#9CCCEF', () => this.onShowInstructions()],
-      ['skills', '技能', 'lightning', '#E0FBEC', '#90D6B6', () => this.onOpenSkills()],
-      ['scoreHistory', '历史最高分', 'star', '#F1E8FF', '#C8B1F2', () => this.onOpenScoreHistory()],
-      ['achievements', '成就', 'trophy', '#FFF0D8', '#F7C391', () => this.onOpenAchievements()]
+  _buildMenuButtons(layout = this.getMenuLayout()) {
+    const { margin, width, startButtonHeight, startY, navY, navHeight } = layout;
+    const links = [
+      ['instructions', '玩法', 'book', () => this.onShowInstructions()],
+      ['skills', '技能', 'lightning', () => this.onOpenSkills()],
+      ['scoreHistory', '战绩', 'chart', () => this.onOpenScoreHistory()],
+      ['achievements', '成就', 'trophy', () => this.onOpenAchievements()]
     ];
+    const step = (width + 8) / links.length;
     return [{
       id: 'start', text: this.gameMode === 'memory' ? '开始接力' : '开始游戏',
       x: margin, y: startY, width, height: startButtonHeight, action: () => this.onStartGame()
-    }, ...cards.map(([id, text, icon, base, edge, action], i) => ({
-      id, text, icon, colors: ['#FFFFFF', base, edge], action,
-      x: margin + (i % 2) * (cardWidth + cardGap), y: cardRow1Y + Math.floor(i / 2) * (cardHeight + cardGap),
-      width: cardWidth, height: cardHeight
+    }, ...links.map(([id, text, symbol, action], i) => ({
+      id, text, icon: symbol, action,
+      x: margin + i * step, y: navY, width: step - 8, height: navHeight
     }))];
-  }
-
-  lightenColor(color, amount) {
-    const hex = color.replace('#', '');
-    const r = Math.min(255, parseInt(hex.substr(0, 2), 16) + Math.floor(255 * amount));
-    const g = Math.min(255, parseInt(hex.substr(2, 2), 16) + Math.floor(255 * amount));
-    const b = Math.min(255, parseInt(hex.substr(4, 2), 16) + Math.floor(255 * amount));
-    return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
   }
 
   initGame(memory = null) {
@@ -705,7 +590,7 @@ export default class UI {
   panelButtonAt(x, y) {
     const panel = this.getPanelLayout(this.showInstructions);
     if (this.isPointInButton(x, y, panel.button)) return panel.button;
-    if (this.showSkills) {
+    if (this.showSkills || this.showShop) {
       const { rows, top, bottom } = this.getSkillsLayout();
       if (y >= top && y <= bottom) return rows.find(r => r.enabled && this.isPointInButton(x, y, r.button))?.button;
     }
@@ -717,14 +602,18 @@ export default class UI {
 
   // Home, HUD and dialogs commit on release. Number cells still respond on touchstart.
   beginHomePress(x, y) {
-    if (this.eggTriggered || this.clickedButton) return false;
+    if (this.clickedButton) return false;
+    if (this.eggTriggered) {
+      const button = this.eggCloseButton;
+      this.homePress = { source: 'egg', button: button && this.isPointInButton(x, y, button) ? button : null };
+      return true;
+    }
     if (this.showModal) {
       const button = this.modalButtons.find(b => this.isPointInButton(x, y, b));
       this.homePress = { source: 'modal', button };
       return true;
     }
     if (this.hasForegroundPanel()) {
-      if (this.showShop) return false;
       this.homePress = { source: 'panel', button: this.panelButtonAt(x, y) };
       return true;
     }
@@ -738,7 +627,8 @@ export default class UI {
     const button = this.buttons.find(b => this.isPointInButton(x, y, b));
     const segment = this.isPointInModeSwitcher(x, y);
     const mascot = this.mascotBox && this.isPointInButton(x, y, this.mascotBox);
-    this.homePress = { source: 'menu', button, segment, mascot };
+    const sound = this.soundButton && this.isPointInButton(x, y, this.soundButton);
+    this.homePress = { source: 'menu', button, segment, mascot, sound };
     this.modeSwitcher.clickedSegment = segment;
     return true;
   }
@@ -750,8 +640,12 @@ export default class UI {
 
   releaseHomePress(x, y) {
     if (!this.homePress) return false;
-    const { source, button, segment, mascot } = this.homePress;
+    const { source, button, segment, mascot, sound } = this.homePress;
     this.cancelHomePress();
+    if (source === 'egg') {
+      if (button && this.eggTriggered && this.isPointInButton(x, y, button)) this.handleClick(x, y);
+      return true;
+    }
     if (source === 'modal') {
       if (button && this.showModal && this.modalButtons.includes(button) && this.isPointInButton(x, y, button)) this.handleClick(x, y);
       return true;
@@ -767,6 +661,12 @@ export default class UI {
       return true;
     }
     if (this.gameState !== 'menu') return true;
+    if (sound && this.isPointInButton(x, y, this.soundButton)) {
+      this.soundEnabled = !this.soundEnabled;
+      this.onSoundChange?.(this.soundEnabled);
+      if (this.soundEnabled) this.playClickFeedback();
+      return true;
+    }
     if (mascot && this.isPointInButton(x, y, this.mascotBox)) {
       this.mascotWink = 1;
       this.playClickFeedback();
@@ -826,11 +726,7 @@ export default class UI {
       return this.handleModalClick(x, y);
     }
 
-    if (this.showShop) {
-      return this.handleShopClick(x, y);
-    }
-
-    if (this.showSkills) {
+    if (this.showShop || this.showSkills) {
       return this.handleSkillsClick(x, y);
     }
 
@@ -1002,44 +898,39 @@ export default class UI {
   renderModal(ctx) {
     const relay = this.modalType === 'memoryResult';
     const result = relay || this.modalType === 'gameComplete' || this.modalType === 'gameFailed';
-    const won = relay ? this.memory.phase === 'won' : this.modalType === 'gameComplete';
-    const reset = this.modalType === 'resetConfirm';
-    const available = this.height - this.safeArea.top - this.safeArea.bottom;
-    const w = Math.min(this.width - 32, 372);
-    const h = Math.min(available - 24, reset ? 460 : result ? 356 : 264);
-    const scale = reset ? 0 : Math.max(0, Math.min(0.9, (available - h - 24) / 136));
-    const cx = this.width / 2;
-    const x = cx - w / 2;
-    const y = this.safeArea.top + (available + 136 * scale - h) / 2;
-    const alpha = this.modalAnimation;
     ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = 'rgba(49, 32, 52, 0.64)';
-    ctx.fillRect(0, 0, this.width, this.height);
-    if (won && !this.reducedMotion) confetti(ctx, this.width, this.height, this.modalAge);
-    if (scale > 0) {
-      const mood = won ? 'won' : result ? 'sad' : 'search';
-      bunny(ctx, cx, y + 2 + 20 * (1 - alpha), scale, { mood, time: this.reducedMotion ? 0 : this.modalAge });
-    }
-    keycap(ctx, x, y, w, h, ['#FFFEF8', '#FFF1DC', '#E7BD97'], false, 28, 7);
-    if (scale > 0) paws(ctx, cx, y, scale);
+    ctx.globalAlpha = this.modalAnimation;
     if (result) {
-      this.renderResult(ctx, x, y, w, h - 145, won, relay);
-    } else if (reset) {
-      label(ctx, '重置游戏数据', cx, y + 34, 24, '#B1274A');
-      const lines = this.modalMessage.split('\n');
-      const step = (h - 196) / lines.length;
-      lines.forEach((line, i) => label(ctx, line, cx, y + 65 + i * step, 15, '#573E48', w - 36));
+      this.renderResult(ctx, relay ? this.memory.phase === 'won' : this.modalType === 'gameComplete', relay);
     } else {
-      label(ctx, this.modalTitle, cx, y + 49, 28, '#52394A', w - 38, 900);
-      label(ctx, this.modalMessage, cx, y + 87, 16, '#815337', w - 36, 500);
+      const reset = this.modalType === 'resetConfirm';
+      const available = this.height - this.safeArea.top - this.safeArea.bottom;
+      const w = Math.min(this.width - 32, 372);
+      const h = Math.min(available - 24, reset ? 460 : 294);
+      const cx = this.width / 2;
+      const x = cx - w / 2;
+      const y = this.safeArea.top + (available - h) / 2;
+      ctx.fillStyle = 'rgba(14, 18, 48, 0.57)';
+      ctx.fillRect(0, 0, this.width, this.height);
+      pill(ctx, x, y, w, h, 28, white);
+      if (reset) {
+        label(ctx, '重置游戏数据', cx, y + 36, 22, '#BA1E42');
+        const lines = this.modalMessage.split('\n');
+        const step = (h - 208) / lines.length;
+        lines.forEach((text, i) => label(ctx, text, cx, y + 73 + i * step, 15, ink, w - 40, 500));
+      } else {
+        const color = this.activeMode.color;
+        oval(ctx, cx, y + 44, 24, 24, color);
+        icon(ctx, 'pause', cx, y + 44, 26, white);
+        label(ctx, this.modalTitle, cx, y + 99, 25, ink, w - 38, 700);
+        label(ctx, this.modalMessage, cx, y + 131, 15, muted, w - 36, 400);
+      }
+      this.renderModalButtons(ctx, x + 20, y + h - 133, w - 40);
     }
-    this.renderModalButtons(ctx, x + 20, y + h - 135, w - 40);
     ctx.restore();
   }
 
-  renderResult(ctx, x, y, w, height, won, relay) {
-    const cx = this.width / 2;
+  renderResult(ctx, won, relay) {
     const { found, total, time, result, maxCombo, errors } = relay
       ? { found: this.memory.found, total: RELAY_TOTAL, time: this.memory.elapsed, result: this.memoryResult }
       : this.roundStats;
@@ -1050,27 +941,8 @@ export default class UI {
       headline = won ? (this.memory.perfectRounds === ROUND_SIZES.length ? '全对通关！' : '接力成功！')
         : '闯到第 ' + this.memory.round + ' 轮';
     }
-    const color = relay ? '#7141BA' : won ? '#09765D' : '#A94247';
-    ctx.save();
-    ctx.lineJoin = 'round';
-    if (won || record) {
-      for (const d of [-1, 1]) star(ctx, cx + d * Math.min(w * 0.37, 112), y + 36, 11, '#FFD943', '#ED9518', 2);
-    }
-    label(ctx, headline, cx, y + 37, 27, color, w * 0.67, 900);
     const detail = relay ? '记忆接力  ·  全对 ' + this.memory.perfectRounds + ' 轮'
       : (errors ? '点错 ' + errors + ' 次' : '零失误') + '  ·  最高 ' + maxCombo + ' 连击';
-    label(ctx, detail, cx, y + 71, 15, '#7B5861', w - 44, 600);
-
-    const panelY = y + height * 0.43;
-    const half = w / 2 - 20;
-    pill(ctx, x + 20, panelY, 2 * half, 76, 17, '#FFFFFF', '#F0DCC0', 1.5);
-    pill(ctx, cx - 1, panelY + 15, 2, 46, 1, '#F7E8D5');
-    const cells = [['找到数字', found + ' / ' + total], ['用时', time.toFixed(2) + ' 秒']];
-    cells.forEach(([key, value], i) => {
-      const mid = cx + (i - 0.5) * half;
-      label(ctx, key, mid, panelY + 21, 14, '#815D56', half - 12, 500);
-      label(ctx, value, mid, panelY + 51, 23, '#52394A', half - 12, 900);
-    });
     let note = '个人最佳  ' + currentBest.score + ' 个  ·  ' + currentBest.timeSpent.toFixed(2) + ' 秒';
     if (!previousBest) {
       note = won ? '首局就通关！' : '下一局，试试找到第 ' + (found + 1) + ' 个';
@@ -1080,8 +952,38 @@ export default class UI {
         : '多找到 ' + (found - previousBest.score) + ' 个';
       note = '新纪录！' + improvement;
     }
-    label(ctx, note, cx, y + height - 17, 15, record ? '#B44A0D' : '#8A542C', w - 36);
-    ctx.restore();
+
+    const cx = this.width / 2;
+    const top = this.safeArea.top;
+    const available = this.height - top - this.safeArea.bottom;
+    const width = Math.min(this.width - (this.width < 360 ? 32 : 48), 420);
+    const sheet = Math.min(available - 125, Math.max(306, Math.min(456, available * 0.51)));
+    const edge = top + available - sheet;
+    const heroHeight = edge - top;
+    const scale = Math.min(this.width / 375, heroHeight / 354, 1.55);
+    const headingY = top + (heroHeight - 200 * scale) * 0.52;
+    ctx.fillStyle = this.activeMode.color;
+    ctx.fillRect(0, 0, this.width, edge + 38);
+    if (won && !this.reducedMotion) confetti(ctx, this.width, edge, this.modalAge);
+    const age = this.reducedMotion ? 0 : this.modalAge;
+    poster(ctx, cx, edge, scale, age, 0, 0, won ? 'won' : 'sad');
+    label(ctx, headline, cx, headingY, Math.max(25, Math.min(45, heroHeight * 0.15)), white, width, 800);
+    pill(ctx, 0, edge, this.width, this.height - edge + 40, 34, white);
+
+    const actionsY = top + available - 112 - Math.max(18, sheet * 0.097);
+    const statsHeight = actionsY - edge;
+    const metricY = edge + statsHeight * 0.33;
+    const half = width / 2;
+    pill(ctx, cx - 0.5, metricY - 31, 1, 56, 0, line);
+    const cells = [['找到数字', found + ' / ' + total], ['用时 (秒)', time.toFixed(2)]];
+    cells.forEach(([key, value], i) => {
+      const x = cx + (i - 0.5) * half;
+      label(ctx, key, x, metricY - 24, 14, muted, half - 12, 500);
+      label(ctx, value, x, metricY + 12, width < 318 ? 30 : 36, ink, half - 12, 700);
+    });
+    label(ctx, detail, cx, edge + statsHeight * 0.65, 16, ink, width);
+    label(ctx, note, cx, edge + statsHeight * 0.81, 15, record ? this.activeMode.color : muted, width, record ? 700 : 400);
+    this.renderModalButtons(ctx, cx - half, actionsY, width);
   }
 
   renderModalButtons(ctx, x, y, width) {
@@ -1089,15 +991,15 @@ export default class UI {
     this.modalButtons.forEach((button, index) => {
       const primary = index === 0;
       const danger = button.id === 'confirm';
-      const w = !primary && split ? (width - 10) / 2 : width;
-      const left = index === 2 ? x + w + 10 : x;
-      const top = primary ? y : y + 62;
-      const h = primary ? 50 : 47;
+      const w = !primary && split ? (width - 12) / 2 : width;
+      const left = index === 2 ? x + w + 12 : x;
+      const top = primary ? y : y + 64;
+      const h = primary ? 54 : 48;
       Object.assign(button, { x: left, y: top, width: w, height: h });
-      const colors = danger ? ['#FC7487', '#EE3861', '#BA294B'] : primary ? orange : ivory;
-      const cy = keycap(ctx, left, top, w, h, colors, this.isPressed(button), 17);
+      const fill = danger ? '#FDE9EF' : primary ? this.activeMode.color : cloud;
+      const cy = buttonFace(ctx, left, top, w, h, fill, this.isPressed(button), h / 2);
       const text = primary && button.id === 'nextLevel' ? '下一关  ·  找 100' : button.text;
-      label(ctx, text, left + w / 2, cy + 1, primary ? 19 : 16, primary || danger ? 'white' : '#704947', w - 14);
+      label(ctx, text, left + w / 2, cy, primary ? 18 : 16, danger ? '#B81A3C' : primary ? white : ink, w - 18);
     });
   }
 
@@ -1158,8 +1060,7 @@ export default class UI {
 
     if (gameState === 'menu') {
       this.renderMenu(ctx);
-      if (this.showShop) this.renderShop(ctx);
-      else if (this.showSkills) this.renderSkills(ctx);
+      if (this.showShop || this.showSkills) this.renderSkills(ctx);
       else if (this.showAchievements) this.renderAchievements(ctx);
       else if (this.showScoreHistory) this.renderScoreHistory(ctx);
       else if (this.showInstructions) this.renderInstructions(ctx);
@@ -1171,6 +1072,7 @@ export default class UI {
     this.renderEffects(ctx);
     this.renderCoinFlyAnimations(ctx);
     this.renderAchievementNotifications(ctx);
+    if (this.eggTriggered) this.renderEggEffect(ctx);
     if (this.showModal) this.renderModal(ctx);
   }
 
@@ -1187,24 +1089,28 @@ export default class UI {
   }
 
   renderMenu(ctx) {
-    const { titleY, titleScale, switcherY, switcherHeight, margin, width, startY, bottom } = this.getMenuLayout();
-    const cx = this.width / 2;
-    const mode = MODES.find(m => m.id === this.gameMode);
-    backdrop(ctx, this.width, this.height);
+    const { wide, split, edge, heroX, scale, extra, toolbarY, soundX, switcherY, switcherHeight, margin, width, startY, startButtonHeight, navY } = this.getMenuLayout();
+    const cx = margin + width / 2;
+    const mode = this.activeMode;
     ctx.save();
+    ctx.fillStyle = white;
+    ctx.fillRect(0, 0, this.width, this.height);
+    ctx.fillStyle = mode.color;
+    ctx.fillRect(0, 0, split || this.width, wide ? this.height : edge + 40);
     ctx.globalAlpha = Math.min(1, this.menuAnimation * 2);
     const time = this.reducedMotion ? 0 : this.shimmerTime;
-    title(ctx, cx, titleY, titleScale, time, this.reducedMotion ? 0 : this.mascotWink, (this.modePosition - 1) * 1.6);
-    this.mascotBox = { x: cx - 64 * titleScale, y: titleY - 163 * titleScale,
-      width: 128 * titleScale, height: 130 * titleScale };
-    this.drawModeSwitcher(ctx, margin, switcherY, width, switcherHeight);
+    poster(ctx, heroX, edge, scale, time, this.reducedMotion ? 0 : this.mascotWink, (this.modePosition - 1) * 3, 'search', extra);
+    if (!wide) pill(ctx, 0, edge, this.width, this.height - edge + 44, 34, white);
+    if (this.homePress?.sound) oval(ctx, soundX, toolbarY, 21, 21, wide ? cloud : 'rgba(255, 255, 255, 0.18)');
+    icon(ctx, this.soundEnabled ? 'sound' : 'muted', soundX, toolbarY, 23, wide ? ink : white);
+    this.drawCoins(ctx, 20, toolbarY, 108, white);
+    this.drawModeSwitcher(ctx);
     if (!this.achievementNotifications.length || this.hasForegroundPanel()) {
       label(ctx, mode.tip, cx, (switcherY + switcherHeight + startY) / 2, width < 320 ? 13 : 14,
-        '#815337', width - 8, 600);
+        muted, width - 6, 400);
     }
-    this.renderCoinsDisplay(ctx);
-    label(ctx, 'Inspired by xiangjianan  ·  100% AI Developed', cx,
-      this.height - this.safeArea.bottom - bottom / 2, 10, '#95684C', width, 500);
+    const divider = (startY + startButtonHeight + navY) / 2;
+    pill(ctx, margin, divider, width, 1, 0, '#EBEDF4');
     ctx.restore();
   }
 
@@ -1221,55 +1127,54 @@ export default class UI {
   }
 
   renderHeader(ctx, headerHeight, isMobile, timeLeft) {
-    const narrow = this.width < 360;
-    const margin = narrow ? 10 : isMobile ? 14 : 24;
-    const size = isMobile ? 44 : 52;
-    const y = (this.safeArea.top + headerHeight) / 2;
+    const margin = this.width < 360 ? 10 : isMobile ? 15 : 24;
+    const size = isMobile ? 44 : 50;
+    const y = (this.safeArea.top + headerHeight) / 2 + 1;
     this.headerButtons = ['menu', 'refresh'].map((id, i) => ({
       id, x: margin + i * (size + 8), y: y - size / 2, width: size, height: size,
       action: i ? this.onRefreshGame : this.onBackToMenu
     }));
     for (const b of this.headerButtons) {
-      const cy = keycap(ctx, b.x, b.y, size, size, ivory, this.isPressed(b), 15);
-      icon(ctx, b.id, b.x + size / 2, cy, size * 0.68);
+      buttonFace(ctx, b.x, b.y, size, size, white, this.isPressed(b), size / 2);
+      icon(ctx, b.id, b.x + size / 2, y, isMobile ? 22 : 25);
     }
-    const coinW = narrow ? 72 : isMobile ? 86 : 100;
+    const coinW = this.width < 360 ? 72 : isMobile ? 86 : 100;
     const coinX = this.width - margin - coinW;
-    this.coinTarget = { x: coinX + 17, y };
-    const left = margin + size * 2 + 16;
-    const w = Math.min(isMobile ? 140 : 186, coinX - left - 8);
-    const cx = Math.min(coinX - 8 - w / 2, Math.max(left + w / 2, this.width / 2));
+    this.coinTarget = { x: coinX + 12, y };
+    const left = margin + size * 2 + 14;
+    const w = Math.min(isMobile ? 146 : 180, coinX - left - 4);
+    const cx = Math.max(left + w / 2, this.width / 2);
     const pause = { id: 'pause', x: cx - w / 2, y: y - size / 2, width: w, height: size };
     this.headerButtons.push(pause);
     const timed = this.gameMode === 'timed';
-    const colors = this.memory ? MODES[2].colors : !timed || timeLeft > 10 ? MODES[1].colors
-      : timeLeft > 5 ? orange : ['#FF8282', '#F63658', '#C92449'];
-    const cy = keycap(ctx, pause.x, pause.y, w, size, colors, this.isPressed(pause), 16);
-    for (const dx of [11, 18]) pill(ctx, pause.x + dx, cy - 7, 4, 14, 2, 'white');
+    const color = timed && timeLeft <= 5 ? this.getScheme().danger : ink;
+    if (this.isPressed(pause)) pill(ctx, pause.x, pause.y, w, size, size / 2, '#E3E6F3');
+    const text = this.memory ? '第 ' + this.memory.round + ' / ' + ROUND_SIZES.length + ' 轮'
+      : timed ? Math.max(0, timeLeft).toFixed(1) + 's' : this.levelConfig[this.currentLevel].name;
+    const font = timed ? Math.min(w * 0.21, 30) : isMobile ? 17 : 20;
+    const offset = this.memory ? -4 : 0;
+    const labelWidth = Math.min(w - 32, timed ? text.length * font * 0.57 : font * (this.memory ? 4.6 : 3));
+    icon(ctx, 'pause', cx - labelWidth / 2 - 4, y + offset, timed ? 23 : 20, this.activeMode.color);
+    label(ctx, text, cx + 10, y + offset, font, color, labelWidth, 700);
     if (this.memory) {
       const { round, hearts } = this.memory;
-      label(ctx, '第 ' + round + ' / ' + ROUND_SIZES.length + ' 轮', cx + 10, cy - 4, isMobile ? 16 : 19, 'white', w - 34);
-      const step = Math.min(15, (w - 34) / ROUND_SIZES.length);
+      const step = Math.min(14, (w - 26) / ROUND_SIZES.length);
       ROUND_SIZES.forEach((_, i) => {
-        const x = cx + 10 + (i - ROUND_SIZES.length / 2) * step;
-        pill(ctx, x + 1, cy + 8, step - 2, 4, 2, i < round ? '#FFF3A6' : '#FFFFFF4D');
+        const x = cx + (i - ROUND_SIZES.length / 2) * step;
+        pill(ctx, x + 1, y + 10, step - 2, 3.5, 2, i < round ? MEMORY_COVER.ink : '#DADCEC');
       });
       for (let i = 0; i < MAX_HEARTS; i++) {
         const spacing = coinW / MAX_HEARTS;
         const pulse = (i === hearts || i === hearts - 1) ? this.heartPulse : 0;
-        icon(ctx, 'heart', coinX + spacing * (i + 0.5), y, spacing * (1 + pulse * 0.18), i < hearts ? '#FF5076' : '#E4D7DE');
+        icon(ctx, 'heart', coinX + spacing * (i + 0.5), y, spacing * (1 + pulse * 0.18), i < hearts ? '#FF5076' : '#D8DBE8');
       }
       return;
     }
-    const text = timed ? Math.max(timeLeft, 0).toFixed(1) + 's' : this.levelConfig[this.currentLevel].name;
-    const font = timed ? Math.min(w * 0.20, 27) : isMobile ? 18 : 21;
-    label(ctx, text, cx + 10, cy + 1, font, 'white', w - 36, 900);
     const drop = this.rewardNotifications[0];
     if (drop) {
       const { type, amount } = drop.reward;
-      pill(ctx, coinX, y - 17, coinW, 34, 17, '#FFF3BD', '#E7AC40', 1.5);
-      icon(ctx, type === 'time' ? 'timed' : type, coinX + 17, y, 24, '#A76606');
-      label(ctx, '+' + amount + (type === 'time' ? '秒' : ''), coinX + coinW / 2 + 12, y, 15, '#7D410E', coinW - 37);
+      icon(ctx, type === 'time' ? 'timed' : type, coinX + 14, y, 22, this.activeMode.color);
+      label(ctx, '+' + amount + (type === 'time' ? '秒' : ''), coinX + coinW / 2 + 14, y, 15, ink, coinW - 30);
     } else this.drawCoins(ctx, coinX, y, coinW);
   }
 
@@ -1279,13 +1184,14 @@ export default class UI {
     if (phase === 'recall') {
       const step = Math.min(31, (this.width - 108) / size);
       const start = cx - (size * step + 84) / 2;
-      this.renderTarget(ctx, start, y, 72, '找 ' + target, MODES[2].colors);
+      this.renderTarget(ctx, start, y, 72, '找 ' + target);
       for (let n = 1; n <= size; n++) {
         const x = start + 84 + (n - 0.5) * step;
         const color = n < target ? '#0DA886' : n === target ? MEMORY_COVER.ink : MEMORY_COVER.cell;
         const r = (step - (n === target ? 1 : 4)) / 2;
         oval(ctx, x, y, r, r, color, n === target ? '#4A28A4' : '#FFFFFF');
-        label(ctx, n < target ? '✓' : String(n), x, y + 0.5, 13, n <= target ? 'white' : MEMORY_COVER.ink);
+        if (n < target) icon(ctx, 'check', x, y, Math.min(19, step - 6), white);
+        else label(ctx, String(n), x, y + 0.5, 13, n === target ? white : MEMORY_COVER.ink);
       }
       return;
     }
@@ -1308,23 +1214,23 @@ export default class UI {
         ctx.save();
         ctx.translate(cx, this.height / 2);
         ctx.scale(scale, scale);
-        bunny(ctx, 0, -22, 0.72, { mood: 'won' });
-        keycap(ctx, -112, -24, 224, 60, ivory, false, 24);
-        paws(ctx, 0, -24, 0.72);
-        label(ctx, healed ? '全对！补回一颗心' : clean ? '全对！' : '过关！', 0, 6, 21, color);
+        pill(ctx, -116, -50, 232, 100, 30, ink);
+        bunny(ctx, 0, -20, 0.37, { mood: 'won' });
+        pill(ctx, -108, -20, 216, 59, 24, ink);
+        label(ctx, healed ? '全对！补回一颗心' : clean ? '全对！' : '过关！', 0, 10, 21, white);
         ctx.restore();
       }
     }
     const w = Math.min(this.width - 24, 368);
-    pill(ctx, cx - w / 2, y - 21, w, 42, 18, '#FFFDF8', '#EDD3BE', 1.5);
+    pill(ctx, cx - w / 2, y - 21, w, 42, 21, white);
     icon(ctx, phase === 'reveal' ? 'timed' : 'memory', cx - w / 2 + 24, y, 24, color);
     label(ctx, message, cx + 13, y, this.width < 360 ? 15 : 17, color, w - 60);
   }
 
-  renderTarget(ctx, x, y, width, text, colors) {
-    const cy = keycap(ctx, x, y - 21, width, 44, colors, false, 16);
+  renderTarget(ctx, x, y, width, text) {
+    pill(ctx, x, y - 22, width, 44, 22, this.activeMode.color);
     const lift = Math.sin(Math.PI * this.targetPulse);
-    label(ctx, text, x + width / 2, cy + 1 - lift * 2, 21 + 2 * lift, 'white', width - 12, 900);
+    label(ctx, text, x + width / 2, y - lift * 2, 19 + 2 * lift, white, width - 14, 700);
   }
 
   renderFooter(ctx, footerHeight, isMobile, currentNumber, totalNumbers) {
@@ -1337,39 +1243,24 @@ export default class UI {
     const targetWidth = isMobile ? 82 : 104;
     const targetX = this.width - targetWidth - margin;
     const found = Math.min(totalNumbers, currentNumber - 1);
-    this.renderTarget(ctx, targetX, y, targetWidth, found === totalNumbers ? '完成' : '找 ' + currentNumber, orange);
+    this.renderTarget(ctx, targetX, y, targetWidth, found === totalNumbers ? '完成' : '找 ' + currentNumber);
 
-    const hint = { id: 'hint', x: margin, y: y - 22, width: 46, height: 44 };
+    const hint = { id: 'hint', x: margin, y: y - 22, width: 52, height: 44 };
     this.headerButtons.push(hint);
     const hasHint = this.hintCount > 0;
-    const cy = keycap(ctx, hint.x, hint.y, hint.width, hint.height, hasHint ? MODES[1].colors : ivory,
-      hasHint && this.isPressed(hint), 15);
-    icon(ctx, 'hint', margin + 21, cy, 32 + (this.reducedMotion ? 0 : 4 * this.hintButtonAnimation));
-    pill(ctx, margin + 29, y + 3, 22, 18, 9, hasHint ? '#196554' : '#695866', 'white', 1.5);
-    label(ctx, String(this.hintCount), margin + 40, y + 13, 12, 'white', 18);
+    buttonFace(ctx, hint.x, hint.y, hint.width, hint.height, white, hasHint && this.isPressed(hint), 22);
+    icon(ctx, 'hint', margin + 17, y, 22 + (this.reducedMotion ? 0 : 4 * this.hintButtonAnimation), hasHint ? ink : muted);
+    label(ctx, String(this.hintCount), margin + 37, y, 15, ink, 18);
 
-    const w = Math.min(388, targetX - margin - 76);
-    const x = (targetX + margin + 50 - w) / 2;
+    const w = Math.min(420, targetX - margin - 78);
+    const x = (targetX + margin + 52 - w) / 2;
     const combo = this.comboData.count >= 2 && this.gameState === 'playing';
     const status = this.milestoneFlash?.label || (found + ' / ' + totalNumbers);
-    label(ctx, status, x + (combo ? 29 : w / 2), y - 10, 15, '#5A4250', combo ? 58 : w);
-    if (combo) this.renderComboDisplay(ctx, x + w, y - 10, w - 62);
+    label(ctx, status, x + (combo ? 28 : w / 2), y - 8, 15, ink, combo ? 56 : w);
+    if (combo) this.renderComboDisplay(ctx, x + w, y - 8, w - 60);
     const fill = Math.min(w, w * this.displayProgress);
-    pill(ctx, x, y + 8, w, 10, 5, '#EADCCD', '#FFFFFF', 1.5);
-    if (fill > 0) {
-      pill(ctx, x, y + 8, fill, 10, 5, '#FF922B');
-      ctx.save();
-      ctx.clip();
-      ctx.strokeStyle = '#FFCE67';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      for (let i = 0; i < fill + 10; i += 12) {
-        ctx.moveTo(x + i, y + 8);
-        ctx.lineTo(x + i - 6, y + 18);
-      }
-      ctx.stroke();
-      ctx.restore();
-    }
+    pill(ctx, x, y + 10, w, 6, 3, '#DCDFEB');
+    if (fill > 0) pill(ctx, x, y + 10, fill, 6, 3, this.activeMode.color);
   }
 
   // Drawing and hit testing use the same safe-area bounds, including the wx capsule.
@@ -1382,7 +1273,7 @@ export default class UI {
     const height = short ? Math.min(520, space) : space;
     const x = (this.width - width) / 2;
     const y = top + (space - height) / 2;
-    const buttonWidth = mobile ? 180 : 220;
+    const buttonWidth = width - 40;
     const button = {
       id: short ? 'instructions_ok' : 'panel_close',
       x: (this.width - buttonWidth) / 2, y: y + height - (mobile ? 70 : 80),
@@ -1393,16 +1284,17 @@ export default class UI {
 
   drawPanel(ctx, layout, name, symbol) {
     const { x, y, width, height, button, mobile } = layout;
-    ctx.fillStyle = 'rgba(54, 35, 55, 0.60)';
+    ctx.fillStyle = 'rgba(14, 18, 48, 0.57)';
     ctx.fillRect(0, 0, this.width, this.height);
-    keycap(ctx, x, y, width, height, ['#FFFEF8', '#FFF1E2', '#DEB58F'], false, 26, 6);
+    pill(ctx, x, y, width, height, 26, white);
     const cx = this.width / 2;
-    const size = mobile ? 24 : 28;
-    const ty = y + (mobile ? 35 : 43);
-    icon(ctx, symbol, cx - name.length * size / 2 + 1, ty, 37);
-    label(ctx, name, cx + 22, ty, size, '#503B4D', width - 70, 900);
-    const cy = keycap(ctx, button.x, button.y, button.width, button.height, orange, this.isPressed(button), 20);
-    label(ctx, button.id === 'instructions_ok' ? '知道了' : '返回', cx, cy + 1, 18, 'white');
+    const size = mobile ? 22 : 26;
+    const ty = y + (mobile ? 37 : 43);
+    icon(ctx, symbol, cx - name.length * size / 2 - 4, ty, size + 3, this.activeMode.color);
+    label(ctx, name, cx + 17, ty, size, ink, width - 70, 700);
+    const cy = buttonFace(ctx, button.x, button.y, button.width, button.height,
+      this.activeMode.color, this.isPressed(button), button.height / 2);
+    label(ctx, button.id === 'instructions_ok' ? '知道了' : '返回', cx, cy, 17, white);
   }
 
   getInstructionsLayout() {
@@ -1414,27 +1306,28 @@ export default class UI {
     const { x, y, width, button } = layout;
     this.drawPanel(ctx, layout, '游戏规则', 'book');
     const cx = this.width / 2;
-    const step = (button.y - y - 68) / 15;
-    const size = Math.min(15, Math.floor((width - 45) / 19), step * 0.74);
-    label(ctx, '从 1 开始，按顺序点数字', cx, y + 67, 16, '#724B40', width - 24);
-    const lines = [
+    const step = (button.y - y - 84) / 14;
+    const size = Math.min(15, Math.floor((width - 40) / 18), step * 0.78);
+    label(ctx, '从 1 开始，按顺序点数字', cx, y + 68, 15, muted, width - 24, 400);
+    const rules = [
       ['开局 10 秒，点对加时，点错扣时。', '2 秒内接着点对，就能连击。'],
       ['不限时，慢慢找。卡住就点小灯泡。'],
       ['记住位置，点 1 盖牌，再按顺序找。', '点错扣一颗心，可以再看 1.5 秒。', '每轮多一个数，全对补一颗心。', '从 4 个找到 10 个，闯过 7 轮就赢。']
     ];
-    let top = y + 67 + step * 0.9;
-    const left = x + 15;
+    let top = y + 84 + step * 0.75;
+    const left = x + 23;
     MODES.forEach((mode, i) => {
-      const height = (lines[i].length + 1.6) * step;
-      pill(ctx, left, top, width - 30, height, 14, '#FFFFFF', mode.colors[0], 1.2);
-      icon(ctx, mode.id, left + 20, top + step * 0.9, 20, mode.colors[2]);
-      label(ctx, mode.label, left + 69, top + step * 0.92, 16, '#553A43');
-      ctx.fillStyle = '#674F56';
-      ctx.font = '500 ' + size + 'px Arial, sans-serif';
+      icon(ctx, mode.id, left + 10, top, 20, mode.color);
+      label(ctx, mode.label, left + 60, top, 16, mode.color);
+      ctx.fillStyle = ink;
+      ctx.font = '400 ' + size + 'px Arial, sans-serif';
       ctx.textAlign = 'left';
-      lines[i].forEach((line, j) => ctx.fillText(line, left + 12, top + (j + 2) * step, width - 54));
-      top += height + 0.43 * step;
+      rules[i].forEach((text, j) => ctx.fillText(text, left, top + (j + 1.15) * step, width - 46));
+      top += (rules[i].length + 2.05) * step;
+      if (i < MODES.length - 1) pill(ctx, left, top - 0.98 * step, width - 46, 1, 0, line);
     });
+    label(ctx, 'Inspired by xiangjianan · 100% AI Developed', cx, button.y + button.height + 11,
+      10, muted, width - 44, 400);
   }
 
   renderAchievements(ctx) {
@@ -1477,25 +1370,25 @@ export default class UI {
       const left = itemX + 54;
       const rowWidth = itemWidth - 68;
       const cy = itemY + itemHeight / 2;
-      pill(ctx, itemX, itemY, itemWidth, itemHeight, 16, unlocked ? '#E4FCF1' : '#FFFFFF', unlocked ? '#7AD0AE' : '#F0D8BF');
-      oval(ctx, itemX + 27, cy, 19, 19, unlocked ? '#FFF2BC' : '#F5ECFF');
+      pill(ctx, itemX, itemY, itemWidth, itemHeight, 16, unlocked ? '#E4F9F2' : cloud);
+      oval(ctx, itemX + 27, cy, 19, 19, white);
       if (isHidden) label(ctx, '?', itemX + 27, cy, 22, MEMORY_COVER.ink);
       else {
-        const badge = badges[achievement.category] || 'star';
-        icon(ctx, unlocked ? 'trophy' : badge, itemX + 27, cy, 30, badge === 'heart' ? '#FF617C' : MEMORY_COVER.ink);
+        const badge = badges[achievement.category] || 'trophy';
+        icon(ctx, unlocked ? 'trophy' : badge, itemX + 27, cy, 24, unlocked ? '#08775D' : badge === 'heart' ? '#F34B70' : this.activeMode.color);
       }
       const status = unlocked ? (achievement.reward ? '+' + achievement.reward.amount + ' 金币' : '已解锁')
         : isHidden || !achievement.target ? '' : achievement.progress + '/' + achievement.target;
       label(ctx, status, left + rowWidth - 33, cy - 15, 12, '#11745A', 66);
       ctx.textAlign = 'left';
       ctx.font = 'bold 16px Arial, sans-serif';
-      ctx.fillStyle = '#513948';
+      ctx.fillStyle = ink;
       ctx.fillText(isHidden ? '神秘成就' : achievement.name, left, cy - 15, rowWidth - 72);
       ctx.font = '13px Arial, sans-serif';
-      ctx.fillStyle = '#725764';
+      ctx.fillStyle = muted;
       ctx.fillText(isHidden ? '完成神秘挑战解锁' : achievement.description, left, cy + 6, rowWidth);
-      pill(ctx, left, cy + 20, rowWidth, 5, 2.5, '#F2E7DC');
-      if (progress || unlocked) pill(ctx, left, cy + 20, rowWidth * (unlocked ? 1 : progress), 5, 2.5, '#14B28E');
+      pill(ctx, left, cy + 20, rowWidth, 5, 2.5, line);
+      if (progress || unlocked) pill(ctx, left, cy + 20, rowWidth * (unlocked ? 1 : progress), 5, 2.5, this.activeMode.color);
     });
 
     ctx.restore();
@@ -1503,7 +1396,7 @@ export default class UI {
     const unlockedCount = achievements.filter(a => a.unlocked).length;
     const totalCount = achievements.length;
     label(ctx, '已解锁  ' + unlockedCount + ' / ' + totalCount, this.width / 2,
-      modalY + (isMobile ? 68 : 85), 15, '#77525B');
+      modalY + (isMobile ? 68 : 85), 15, muted);
   }
 
   handleAchievementsScroll(deltaY) {
@@ -1643,7 +1536,7 @@ export default class UI {
   renderScoreHistory(ctx) {
     const panel = this.getPanelLayout();
     const { x, y, width, height, mobile } = panel;
-    this.drawPanel(ctx, panel, '历史最高分', 'star');
+    this.drawPanel(ctx, panel, '历史最高分', 'chart');
     this.drawScoreHistoryTabs(ctx, x, y, width, mobile);
     this.renderScoreHistoryList(ctx, x, y, width, height, mobile);
   }
@@ -1666,14 +1559,12 @@ export default class UI {
   drawScoreHistoryTabs(ctx, modalX, modalY, modalWidth, isMobile) {
     for (const tab of this.getScoreTabs(modalX, modalY, modalWidth, isMobile)) {
       const active = this.scoreHistoryTab === tab.id;
-      const colors = tab.id === 'memory' ? MODES[2].colors : orange;
-      const cy = keycap(ctx, tab.x, tab.y, tab.width, tab.height, active ? colors : ivory, active, 14);
-      label(ctx, tab.label, tab.x + tab.width / 2, cy, isMobile ? 14 : 16, active ? 'white' : '#68475A');
+      const cy = buttonFace(ctx, tab.x, tab.y, tab.width, tab.height, active ? ink : cloud, false, 22);
+      label(ctx, tab.label, tab.x + tab.width / 2, cy, isMobile ? 14 : 16, active ? white : muted);
     }
   }
 
   renderScoreHistoryList(ctx, modalX, modalY, modalWidth, modalHeight, isMobile) {
-    const scheme = this.getScheme();
     const scores = this.scoreHistoryData[this.scoreHistoryTab] || [];
 
     const listStartY = modalY + (isMobile ? 130 : 150);
@@ -1695,96 +1586,41 @@ export default class UI {
 
     if (scores.length === 0) {
       const cy = listStartY + listHeight / 2;
-      icon(ctx, 'trophy', this.width / 2, cy - 30, 64);
-      label(ctx, '还没有成绩', this.width / 2, cy + 28, 18, '#58394F');
-      label(ctx, '完成一局，留下你的第一个纪录', this.width / 2, cy + 56, 14, '#885F60', itemWidth - 12, 500);
+      icon(ctx, 'trophy', this.width / 2, cy - 24, 56, this.activeMode.color);
+      label(ctx, '还没有成绩', this.width / 2, cy + 28, 18, ink);
+      label(ctx, '完成一局，留下你的第一个纪录', this.width / 2, cy + 56, 14, muted, itemWidth - 12, 500);
     }
 
-    const medals = ['#FBBF24', '#3B82F6', '#10B981'];
-
     scores.forEach((score, index) => {
-      const itemY = listStartY + index * (itemHeight + itemPadding) - this.scoreHistoryScrollOffset;
-
-      if (itemY + itemHeight < listStartY || itemY > listEndY) return;
-
-      const isTop3 = index < 3;
-      const bgColor = isTop3 ? 'rgba(255, 252, 245, 0.95)' : scheme.cardBg;
-
-      this.drawBrutalismRect(ctx, itemX, itemY, itemWidth, itemHeight, bgColor, {
-        shadowOffset: isTop3 ? 4 : 2,
-        borderWidth: isTop3 ? 3 : 2
-      });
-
-      // Rank number
-      const rankX = itemX + (isMobile ? 14 : 18);
-      const rankY = itemY + itemHeight / 2;
-
-      if (isTop3) {
-        ctx.beginPath();
-        ctx.arc(rankX, rankY, isMobile ? 16 : 18, 0, Math.PI * 2);
-        ctx.fillStyle = medals[index];
-        ctx.fill();
-        ctx.fillStyle = '#FFFFFF';
-      } else {
-        ctx.fillStyle = scheme.textSecondary;
-      }
-      ctx.font = `bold ${isMobile ? 14 : 16}px Arial, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`${index + 1}`, rankX, rankY);
-
-      // Score
-      const scoreValue = score.score !== undefined ? score.score : score.numbersFound;
-      const infoX = itemX + (isMobile ? 40 : 48);
+      const y = listStartY + index * (itemHeight + itemPadding) - this.scoreHistoryScrollOffset;
+      if (y + itemHeight < listStartY || y > listEndY) return;
+      const cy = y + itemHeight / 2;
+      const best = index === 0;
+      const memory = this.scoreHistoryTab === 'memory';
+      const color = memory ? MEMORY_COVER.ink : this.activeMode.color;
+      if (best) pill(ctx, itemX, y, itemWidth, itemHeight, 16, cloud);
+      else pill(ctx, itemX + 12, y + itemHeight, itemWidth - 24, 1, 0, line);
+      if (best) icon(ctx, 'trophy', itemX + 25, cy, 26, color);
+      else label(ctx, String(index + 1), itemX + 25, cy, 16, muted);
+      const found = score.score ?? score.numbersFound;
+      const scoreStr = memory ? found + '/' + RELAY_TOTAL : found + ' 个';
       ctx.textAlign = 'left';
-      ctx.font = `${isMobile ? 16 : 18}px "Arial Black", Arial, sans-serif`;
       ctx.textBaseline = 'middle';
-      const scoreLineY = itemY + (isMobile ? 20 : 22);
-
-      // "找到 " + 数量高亮 + " 个"
-      ctx.fillStyle = scheme.text;
-      const foundPrefix = '找到 ';
-      const foundPrefixW = ctx.measureText(foundPrefix).width;
-      ctx.fillText(foundPrefix, infoX, scoreLineY);
-
-      ctx.fillStyle = scheme.accent;
-      ctx.font = `bold ${isMobile ? 18 : 20}px "Arial Black", Arial, sans-serif`;
-      const scoreStr = this.scoreHistoryTab === 'memory' ? `${scoreValue}/${RELAY_TOTAL}` : `${scoreValue}`;
-      const scoreW = ctx.measureText(scoreStr).width;
-      ctx.fillText(scoreStr, infoX + foundPrefixW, scoreLineY);
-
-      ctx.fillStyle = scheme.text;
-      ctx.font = `${isMobile ? 16 : 18}px "Arial Black", Arial, sans-serif`;
-      ctx.fillText(' 个', infoX + foundPrefixW + scoreW, scoreLineY);
-
-      // Time spent: "用时 " + 时间高亮 + " 秒"
-      const timeLineY = itemY + (isMobile ? 42 : 46);
-      ctx.font = `${isMobile ? 12 : 14}px Arial, sans-serif`;
-      ctx.fillStyle = scheme.textSecondary;
-      const timePrefix = '用时 ';
-      const timePrefixW = ctx.measureText(timePrefix).width;
-      ctx.fillText(timePrefix, infoX, timeLineY);
-
-      ctx.fillStyle = '#F97316';
-      ctx.font = `bold ${isMobile ? 14 : 16}px Arial, sans-serif`;
-      const timeStr = score.timeSpent.toFixed(this.scoreHistoryTab === 'memory' ? 2 : 1);
-      const timeW = ctx.measureText(timeStr).width;
-      ctx.fillText(timeStr, infoX + timePrefixW, timeLineY);
-
-      ctx.fillStyle = scheme.textSecondary;
-      ctx.font = `${isMobile ? 12 : 14}px Arial, sans-serif`;
-      ctx.fillText(' 秒', infoX + timePrefixW + timeW, timeLineY);
-
-      // Date
+      ctx.fillStyle = ink;
+      ctx.font = 'bold 18px Arial, sans-serif';
+      ctx.fillText(scoreStr, itemX + 52, cy - 10, itemWidth - 70);
+      ctx.font = '14px Arial, sans-serif';
+      ctx.fillStyle = best ? color : muted;
+      ctx.fillText('用时 ' + score.timeSpent.toFixed(2) + ' 秒', itemX + 52, cy + 12, itemWidth - 150);
       if (score.timestamp) {
         const date = new Date(score.timestamp);
-        const dateStr = `${date.getFullYear()}/${(date.getMonth() + 1).toString().padStart(2, '0')}/${date.getDate().toString().padStart(2, '0')} ${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`;
-        ctx.fillStyle = scheme.textSecondary;
-        ctx.font = `${isMobile ? 11 : 12}px Arial, sans-serif`;
+        const two = n => String(n).padStart(2, '0');
+        const day = date.getFullYear() + '/' + two(date.getMonth() + 1) + '/' + two(date.getDate());
+        ctx.fillStyle = muted;
         ctx.textAlign = 'right';
-        ctx.globalAlpha = 0.6;
-        ctx.fillText(dateStr, itemX + itemWidth - (isMobile ? 12 : 15), itemY + (isMobile ? 42 : 46));
-        ctx.globalAlpha = 1;
+        ctx.font = '13px Arial, sans-serif';
+        ctx.fillText(day, itemX + itemWidth - 12, cy - 10);
+        ctx.fillText(two(date.getHours()) + ':' + two(date.getMinutes()), itemX + itemWidth - 12, cy + 12);
       }
     });
 
@@ -1901,17 +1737,16 @@ export default class UI {
 
   renderComboDisplay(ctx, right, y, available) {
     const { count, level, remaining } = this.comboData;
-    const showName = level && available >= 112;
-    const text = count + '连击' + (showName ? ' · ' + level.name : '');
-    const w = Math.min(available, showName ? 120 : 82);
+    const showName = level && available >= 113;
+    const text = count + ' 连击' + (showName ? ' · ' + level.name : '');
+    const w = Math.min(available, showName ? 116 : 81);
     const x = right - w;
-    const base = level ? '#AB4110' : '#6C419D';
-    const fill = level ? '#FFDB63' : '#DECCFF';
-    const rise = this.reducedMotion ? 0 : (this.comboData.scale - 1) * 5;
-    pill(ctx, x, y - 12, w, 24, 12, fill, '#FFFFFF', 1.5);
-    icon(ctx, 'lightning', x + 12, y - rise - 1, 17 + rise);
-    label(ctx, text, x + w / 2 + 8, y - 1, 13, base, w - 28);
-    if (remaining > 0) pill(ctx, x + 11, y + 7, (w - 22) * remaining, 3, 2, base);
+    const rise = this.reducedMotion ? 0 : (this.comboData.scale - 1) * 4;
+    const accent = level ? this.getScheme().secondary : '#DFE4FF';
+    pill(ctx, x, y - 12, w, 24, 12, accent);
+    icon(ctx, 'lightning', x + 12, y - rise, 15 + rise, ink);
+    label(ctx, text, x + w / 2 + 8, y, 13, ink, w - 26, 700);
+    if (remaining > 0) pill(ctx, x + 10, y + 9, (w - 20) * remaining, 2, 1, ink);
   }
 
   flashScreen(color, intensity) {
@@ -1978,55 +1813,6 @@ export default class UI {
       allButtons.push(...this.headerButtons);
     }
 
-    if (this.showShop) {
-      const isMobile = this.width < 768;
-      const modalWidth = isMobile ? this.width - 20 : Math.min(500, this.width - 40);
-      const modalHeight = isMobile ? this.height - 80 : this.height - 100;
-      const modalX = (this.width - modalWidth) / 2;
-      const modalY = (this.height - modalHeight) / 2;
-
-      const closeButtonWidth = isMobile ? 180 : 220;
-      const closeButtonHeight = isMobile ? 48 : 56;
-      const closeButtonX = (this.width - closeButtonWidth) / 2;
-      const closeButtonY = modalY + modalHeight - (isMobile ? 70 : 80);
-
-      if (this.mouseX >= closeButtonX && this.mouseX <= closeButtonX + closeButtonWidth &&
-          this.mouseY >= closeButtonY && this.mouseY <= closeButtonY + closeButtonHeight) {
-        this.hoveredButton = 'shop_close';
-        return;
-      }
-
-      const listStartY = modalY + (isMobile ? 90 : 110);
-      const listEndY = modalY + modalHeight - (isMobile ? 120 : 140);
-      const itemHeight = isMobile ? 100 : 120;
-      const itemPadding = isMobile ? 12 : 15;
-      const itemWidth = modalWidth - (isMobile ? 20 : 30);
-      const itemX = modalX + (isMobile ? 10 : 15);
-
-      if (this.shopProducts && this.mouseY >= listStartY && this.mouseY <= listEndY) {
-        for (let i = 0; i < this.shopProducts.length; i++) {
-          const product = this.shopProducts[i];
-          const itemY = listStartY + i * (itemHeight + itemPadding) - this.shopScrollOffset;
-
-          if (itemY + itemHeight < listStartY || itemY > listEndY) continue;
-
-          const buyButtonWidth = isMobile ? 60 : 80;
-          const buyButtonHeight = isMobile ? 32 : 40;
-          const buyButtonX = itemX + itemWidth - buyButtonWidth - (isMobile ? 10 : 15);
-          const buyButtonY = itemY + (itemHeight - buyButtonHeight) / 2;
-
-          if (this.mouseX >= buyButtonX && this.mouseX <= buyButtonX + buyButtonWidth &&
-              this.mouseY >= buyButtonY && this.mouseY <= buyButtonY + buyButtonHeight) {
-            if (this.coins >= product.price) {
-              this.hoveredButton = `shop_buy_${product.id}`;
-              return;
-            }
-          }
-        }
-      }
-      return;
-    }
-
     if (this.hasForegroundPanel()) {
       this.hoveredButton = this.panelButtonAt(this.mouseX, this.mouseY)?.id || null;
       return;
@@ -2047,18 +1833,14 @@ export default class UI {
            y >= button.y && y <= button.y + button.height;
   }
 
-  drawCoins(ctx, x, cy, w) {
+  drawCoins(ctx, x, cy, w, color = ink) {
     const bump = this.reducedMotion ? 0 : this.coinBoxBounce;
-    pill(ctx, x, cy - 16, w, 34, 17, '#FFFDF6', '#EFC171', 1.5);
-    icon(ctx, 'coin', x + 17, cy, 28 + bump * 3);
-    label(ctx, String(this.coins), x + 31 + (w - 35) / 2, cy + 1, 16, '#784320', w - 39);
-  }
-
-  renderCoinsDisplay(ctx) {
-    const menu = this.safeArea.menuButton;
-    const width = 88;
-    this.drawCoins(ctx, menu ? 16 : this.width - width - 16,
-      menu ? menu.top + menu.height / 2 : this.safeArea.top + 30, width);
+    icon(ctx, 'coin', x + 13, cy, 24 + bump * 3);
+    ctx.fillStyle = color;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 17px "Helvetica Neue", Arial, sans-serif';
+    ctx.fillText(String(this.coins), x + 30, cy + 0.5, w - 30);
   }
 
   openShop() {
@@ -2093,189 +1875,6 @@ export default class UI {
     this.floatingTexts = this.floatingTexts.filter(ft => ft.source !== 'skills');
   }
 
-  renderShop(ctx) {
-    const scheme = this.getScheme();
-    const isMobile = this.width < 768;
-
-    ctx.fillStyle = `rgba(0, 0, 0, 0.8)`;
-    ctx.fillRect(0, 0, this.width, this.height);
-
-    const topSafeArea = Math.max(this.safeArea.top, isMobile ? 44 : 0);
-    const bottomSafeArea = Math.max(this.safeArea.bottom, isMobile ? 34 : 0);
-    const modalWidth = isMobile ? this.width - 20 : Math.min(500, this.width - 40);
-    const modalHeight = isMobile ? this.height - topSafeArea - bottomSafeArea - 20 : this.height - 100;
-    const modalX = (this.width - modalWidth) / 2;
-    const modalY = isMobile ? topSafeArea + 10 : (this.height - modalHeight) / 2;
-
-    this.drawBrutalismRect(ctx, modalX, modalY, modalWidth, modalHeight, scheme.cardBg, {
-      shadowOffset: 8,
-      borderWidth: 0
-    });
-
-    const titleY = modalY + (isMobile ? 40 : 50);
-    ctx.fillStyle = scheme.text;
-    ctx.font = `bold ${isMobile ? 28 : 34}px "Arial Black", Arial, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('商店', this.width / 2, titleY);
-
-    const titleWidth = ctx.measureText('商店').width;
-    ctx.strokeStyle = '#FBBF24';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(this.width / 2 - titleWidth / 2 - 20, titleY + 25);
-    ctx.lineTo(this.width / 2 + titleWidth / 2 + 20, titleY + 25);
-    ctx.stroke();
-
-    if (this.shopProducts) {
-      this.renderShopProducts(ctx, modalX, modalY, modalWidth, modalHeight, isMobile);
-    }
-
-    const buttonWidth = isMobile ? 180 : 220;
-    const buttonHeight = isMobile ? 48 : 56;
-    const buttonY = modalY + modalHeight - (isMobile ? 70 : 80);
-
-    const isHovered = this.hoveredButton === 'shop_close';
-    const isClicked = this.clickedButton === 'shop_close';
-
-    let fillColor = scheme.buttonPrimary;
-    if (isHovered) {
-      fillColor = this.lightenColor(scheme.buttonPrimary, 0.15);
-    }
-
-    let scale = 1;
-    if (isHovered) scale = 1.02;
-    if (isClicked) scale = 0.95;
-
-    const scaledWidth = buttonWidth * scale;
-    const scaledHeight = buttonHeight * scale;
-    const scaledX = (this.width - scaledWidth) / 2;
-    const scaledY = buttonY + (buttonHeight - scaledHeight) / 2;
-
-    const shadowOffset = isClicked ? 2 : (isHovered ? 8 : 6);
-    this.drawBrutalismRect(ctx, scaledX, scaledY, scaledWidth, scaledHeight, fillColor, {
-      shadowOffset: shadowOffset,
-      borderWidth: 4
-    });
-
-    ctx.fillStyle = scheme.textLight;
-    ctx.font = `bold ${isMobile ? 18 : 20}px "Arial Black", Arial, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('返回', this.width / 2, scaledY + scaledHeight / 2);
-
-    const coinsY = buttonY - (isMobile ? 20 : 25);
-    ctx.fillStyle = scheme.text;
-    ctx.font = `bold ${isMobile ? 16 : 18}px "Arial Black", Arial, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillText(`💰 金币: ${this.coins}`, this.width / 2, coinsY);
-  }
-
-  renderShopProducts(ctx, modalX, modalY, modalWidth, modalHeight, isMobile) {
-    const scheme = this.getScheme();
-    const products = this.shopProducts;
-
-    if (!products || products.length === 0) return;
-
-    const listStartY = modalY + (isMobile ? 90 : 110);
-    const listEndY = modalY + modalHeight - (isMobile ? 120 : 140);
-    const listHeight = listEndY - listStartY;
-    const itemHeight = isMobile ? 100 : 120;
-    const itemPadding = isMobile ? 12 : 15;
-    const itemWidth = modalWidth - (isMobile ? 20 : 30);
-    const itemX = modalX + (isMobile ? 10 : 15);
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(modalX, listStartY, modalWidth, listHeight);
-    ctx.clip();
-
-    const totalHeight = products.length * (itemHeight + itemPadding);
-    const maxScroll = Math.max(0, totalHeight - listHeight);
-    this.shopScrollOffset = Math.max(0, Math.min(this.shopScrollOffset, maxScroll));
-
-    products.forEach((product, index) => {
-      const itemY = listStartY + index * (itemHeight + itemPadding) - this.shopScrollOffset;
-
-      if (itemY + itemHeight < listStartY || itemY > listEndY) return;
-
-      const canBuy = this.coins >= product.price;
-      const bgColor = scheme.cardBg;
-
-      this.drawBrutalismRect(ctx, itemX, itemY, itemWidth, itemHeight, bgColor, {
-        shadowOffset: 2,
-        borderWidth: 1
-      });
-
-      ctx.font = `bold ${isMobile ? 36 : 44}px Arial, sans-serif`;
-      ctx.fillStyle = scheme.text;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(product.icon, itemX + (isMobile ? 12 : 15), itemY + itemHeight / 2);
-
-      ctx.font = `bold ${isMobile ? 18 : 20}px "Arial Black", Arial, sans-serif`;
-      ctx.fillText(product.name, itemX + (isMobile ? 55 : 65), itemY + (isMobile ? 25 : 30));
-
-      ctx.font = `${isMobile ? 12 : 14}px Arial, sans-serif`;
-      ctx.fillStyle = scheme.text;
-      ctx.fillText(product.description, itemX + (isMobile ? 55 : 65), itemY + (isMobile ? 50 : 55));
-
-      const priceText = `💰 ${product.price}`;
-      ctx.font = `bold ${isMobile ? 14 : 16}px "Arial Black", Arial, sans-serif`;
-      ctx.textAlign = 'left';
-      ctx.fillText(priceText, itemX + (isMobile ? 55 : 65), itemY + (isMobile ? 75 : 85));
-
-      const buyButtonWidth = isMobile ? 60 : 80;
-      const buyButtonHeight = isMobile ? 32 : 40;
-      const buyButtonX = itemX + itemWidth - buyButtonWidth - (isMobile ? 10 : 15);
-      const buyButtonY = itemY + (itemHeight - buyButtonHeight) / 2;
-
-      const isBuyButtonHovered = this.hoveredButton === `shop_buy_${product.id}`;
-      const isBuyButtonClicked = this.clickedButton === `shop_buy_${product.id}`;
-
-      if (canBuy) {
-        let buyButtonColor = scheme.buttonPrimary;
-        if (isBuyButtonHovered) {
-          buyButtonColor = this.lightenColor(scheme.buttonPrimary, 0.15);
-        }
-
-        let buyButtonScale = 1;
-        if (isBuyButtonHovered) buyButtonScale = 1.02;
-        if (isBuyButtonClicked) buyButtonScale = 0.95;
-
-        const scaledBuyWidth = buyButtonWidth * buyButtonScale;
-        const scaledBuyHeight = buyButtonHeight * buyButtonScale;
-        const scaledBuyX = buyButtonX + (buyButtonWidth - scaledBuyWidth) / 2;
-        const scaledBuyY = buyButtonY + (buyButtonHeight - scaledBuyHeight) / 2;
-
-        const buyShadowOffset = isBuyButtonClicked ? 2 : (isBuyButtonHovered ? 6 : 4);
-        this.drawBrutalismRect(ctx, scaledBuyX, scaledBuyY, scaledBuyWidth, scaledBuyHeight, buyButtonColor, {
-          shadowOffset: buyShadowOffset,
-          borderWidth: 1
-        });
-
-        ctx.fillStyle = scheme.textLight;
-        ctx.font = `bold ${isMobile ? 14 : 16}px "Arial Black", Arial, sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('购买', scaledBuyX + scaledBuyWidth / 2, scaledBuyY + scaledBuyHeight / 2);
-      } else {
-        this.drawBrutalismRect(ctx, buyButtonX, buyButtonY, buyButtonWidth, buyButtonHeight, '#6B7280', {
-          shadowOffset: 2,
-          borderWidth: 1
-        });
-
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = `bold ${isMobile ? 12 : 14}px "Arial Black", Arial, sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('金币不足', buyButtonX + buyButtonWidth / 2, buyButtonY + buyButtonHeight / 2);
-      }
-    });
-
-    ctx.restore();
-  }
-
   // One row model drives layout, touch targets and the lower scroll limit.
   getSkillsLayout() {
     const panel = this.getPanelLayout();
@@ -2285,10 +1884,13 @@ export default class UI {
     const itemHeight = mobile ? 86 : 96;
     const header = mobile ? 42 : 46;
     const titles = { time: '时间技能', combo: '连击技能', assist: '辅助技能', luck: '幸运技能', forgiveness: '容错技能' };
+    // The standalone shop uses the same item rows and controls as the skills panel.
     const products = this.shopProducts || [];
+    const data = this.showShop ? [] : this.skillsData || [];
+    const scroll = this.showShop ? this.shopScrollOffset : this.skillScrollOffset;
     const sections = [
       ['一次性道具', products.filter(p => p.id !== 'reset_game'), true],
-      ...Array.from(this.skillsData || [], ([category, skills]) => [titles[category] || category, skills, false]),
+      ...Array.from(data, ([category, skills]) => [titles[category] || category, skills, false]),
       ['特殊', products.filter(p => p.id === 'reset_game'), true]
     ];
     const rows = [];
@@ -2298,10 +1900,10 @@ export default class UI {
     let offset = 0;
     for (const [heading, items, product] of sections) {
       if (!items.length) continue;
-      rows.push({ heading, y: top + offset - this.skillScrollOffset, h: header });
+      rows.push({ heading, y: top + offset - scroll, h: header });
       offset += header;
       for (const item of items) {
-        const rowY = top + offset - this.skillScrollOffset;
+        const rowY = top + offset - scroll;
         const button = {
           id: (product ? 'shop_buy_' : 'skill_unlock_') + item.id,
           x: left + w - actionWidth - 10, y: rowY + itemHeight / 2 - 22,
@@ -2317,8 +1919,8 @@ export default class UI {
 
   renderSkills(ctx) {
     const { panel, rows, top, bottom } = this.getSkillsLayout();
-    const symbols = { time: 'timed', combo: 'lightning', forgiveness: 'heart', assist: 'memory', luck: 'star' };
-    this.drawPanel(ctx, panel, '技能', 'lightning');
+    const symbols = { time: 'timed', combo: 'lightning', forgiveness: 'heart', assist: 'memory', luck: 'trophy' };
+    this.drawPanel(ctx, panel, this.showShop ? '商店' : '技能', this.showShop ? 'hint' : 'lightning');
     this.drawCoins(ctx, this.width / 2 - 54, panel.button.y - 26, 108);
     ctx.save();
     ctx.beginPath();
@@ -2328,7 +1930,7 @@ export default class UI {
       const { x, y, w, h, heading, item, button, product, enabled } = row;
       if (y + h < top || y > bottom) continue;
       if (heading) {
-        ctx.fillStyle = '#684556';
+        ctx.fillStyle = ink;
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'left';
         ctx.font = 'bold 17px Arial, sans-serif';
@@ -2336,33 +1938,34 @@ export default class UI {
         continue;
       }
       const danger = item.id === 'reset_game';
-      pill(ctx, x, y, w, h, 15, item.isUnlocked ? '#E2FBEE' : '#FFFFFF', danger ? '#F5AEAE' : '#EDD5C0');
-      const name = product ? (danger ? 'refresh' : 'hint') : symbols[item.category] || 'star';
+      pill(ctx, x, y, w, h, 15, danger ? '#FFF2F4' : item.isUnlocked ? '#E7F9F2' : cloud);
+      const name = product ? (danger ? 'refresh' : 'hint') : symbols[item.category] || 'trophy';
       const cy = y + h / 2;
-      icon(ctx, name, x + 25, cy, 33, danger || name === 'heart' ? '#E94968' : '#427AC0');
+      icon(ctx, name, x + 25, cy, 26, danger || name === 'heart' ? '#E94968' : this.activeMode.color);
       const left = x + 47;
       const space = button.x - left - 4;
       ctx.font = 'bold 16px Arial, sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = danger ? '#B62941' : '#523944';
+      ctx.fillStyle = danger ? '#B62941' : ink;
       ctx.fillText(item.name, left, cy - 22, space);
       ctx.font = '13px Arial, sans-serif';
-      ctx.fillStyle = '#735764';
+      ctx.fillStyle = muted;
       ctx.fillText(item.description || '', left, cy + 1, space);
       icon(ctx, 'coin', left + 8, cy + 23, 17);
       ctx.font = 'bold 14px Arial, sans-serif';
-      ctx.fillStyle = '#86501E';
+      ctx.fillStyle = ink;
       ctx.fillText(String(product ? item.price : item.cost), left + 21, cy + 24, space - 21);
       if (enabled) {
-        const by = keycap(ctx, button.x, button.y, button.width, button.height, danger ? ivory : orange, this.isPressed(button), 13);
+        const by = buttonFace(ctx, button.x, button.y, button.width, button.height,
+          danger ? white : this.activeMode.color, this.isPressed(button), 22);
         label(ctx, product ? (danger ? '查看' : '购买') : '解锁', button.x + button.width / 2, by,
           15, danger ? '#AC283F' : 'white');
       } else {
         const prerequisite = item.prerequisite && this.skillsData.get(item.category)?.find(s => s.id === item.prerequisite);
         const reason = item.isUnlocked ? '已解锁' : prerequisite && !prerequisite.isUnlocked ? '需前置' : '金币不足';
-        pill(ctx, button.x, cy - 15, button.width, 30, 12, item.isUnlocked ? '#CAEFDE' : '#F2EDEB');
-        label(ctx, reason, button.x + button.width / 2, cy, 13, item.isUnlocked ? '#067D66' : '#745964');
+        pill(ctx, button.x, cy - 15, button.width, 30, 12, item.isUnlocked ? '#CAEFDE' : line);
+        label(ctx, reason, button.x + button.width / 2, cy, 13, item.isUnlocked ? '#067D66' : muted);
       }
     }
     ctx.restore();
@@ -2431,9 +2034,14 @@ export default class UI {
   handleShopScroll(deltaY) {
     if (!this.showShop) return;
     
-    this.shopScrollOffset += deltaY;
+    this.scrollShopBy(deltaY);
     this.shopScrollVelocity = deltaY;
     this.shopLastScrollTime = Date.now();
+  }
+
+  scrollShopBy(deltaY) {
+    const { maxScroll } = this.getSkillsLayout();
+    this.shopScrollOffset = Math.max(0, Math.min(this.shopScrollOffset + deltaY, maxScroll));
   }
 
   handleShopTouchStart(y) {
@@ -2446,30 +2054,15 @@ export default class UI {
   }
 
   handleShopTouchMove(y) {
-    if (!this.showShop || !this.shopIsTouching) return;
-    
+    if (!this.showShop || !this.shopIsTouching || this.showModal) return;
     const now = Date.now();
     const deltaTime = now - this.shopLastScrollTime;
     const deltaY = this.shopLastTouchY - y;
     this.shopLastTouchY = y;
     this.shopLastScrollTime = now;
-    
-    const isMobile = this.width < 768;
-    const topSafeArea = Math.max(this.safeArea.top, isMobile ? 44 : 0);
-    const bottomSafeArea = Math.max(this.safeArea.bottom, isMobile ? 34 : 0);
-    const modalHeight = isMobile ? this.height - topSafeArea - bottomSafeArea - 20 : this.height - 100;
-    const modalY = isMobile ? topSafeArea + 10 : (this.height - modalHeight) / 2;
-    const listStartY = modalY + (isMobile ? 90 : 110);
-    const listEndY = modalY + modalHeight - (isMobile ? 120 : 140);
-
-    if (y >= listStartY && y <= listEndY) {
-      this.shopScrollOffset += deltaY;
-      
-      if (deltaTime > 0) {
-        this.shopScrollVelocity = deltaY / deltaTime * 16;
-      }
-      this.shopLastScrollDelta = deltaY;
-    }
+    this.scrollShopBy(deltaY);
+    if (deltaTime > 0) this.shopScrollVelocity = deltaY / deltaTime * 16;
+    this.shopLastScrollDelta = deltaY;
   }
 
   handleShopTouchEnd() {
@@ -2477,88 +2070,19 @@ export default class UI {
   }
 
   updateShopScrollInertia(deltaTime) {
-    if (!this.showShop || this.shopIsTouching) return;
+    if (!this.showShop || this.shopIsTouching || this.showModal) return;
     
     if (Math.abs(this.shopScrollVelocity) > this.shopScrollMinVelocity) {
       const frames = Math.min(3, deltaTime * 60);
-      this.shopScrollOffset += this.shopScrollVelocity * frames;
+      this.scrollShopBy(this.shopScrollVelocity * frames);
       this.shopScrollVelocity *= Math.pow(this.shopScrollFriction, frames);
     } else {
       this.shopScrollVelocity = 0;
     }
   }
 
-  handleShopClick(x, y) {
-    if (!this.showShop) return false;
-    
-    const isMobile = this.width < 768;
-    const buttonWidth = isMobile ? 180 : 220;
-    const buttonHeight = isMobile ? 48 : 56;
-    const modalHeight = isMobile ? this.height - 80 : this.height - 100;
-    const modalY = (this.height - modalHeight) / 2;
-    const buttonX = (this.width - buttonWidth) / 2;
-    const buttonY = modalY + modalHeight - (isMobile ? 70 : 80);
-
-    if (x >= buttonX && x <= buttonX + buttonWidth &&
-        y >= buttonY && y <= buttonY + buttonHeight) {
-      this.clickedButton = 'shop_close';
-      this.clickAnimation = 1;
-      this.playClickFeedback();
-      setTimeout(() => {
-        this.clickedButton = null;
-        this.clickAnimation = 0;
-        this.closeShop();
-        this.hoveredButton = null;
-      }, 150);
-      return true;
-    }
-
-    if (this.shopProducts) {
-      const modalWidth = isMobile ? this.width - 20 : Math.min(500, this.width - 40);
-      const modalX = (this.width - modalWidth) / 2;
-      const listStartY = modalY + (isMobile ? 90 : 110);
-      const listEndY = modalY + modalHeight - (isMobile ? 120 : 140);
-      const itemHeight = isMobile ? 100 : 120;
-      const itemPadding = isMobile ? 12 : 15;
-      const itemWidth = modalWidth - (isMobile ? 20 : 30);
-      const itemX = modalX + (isMobile ? 10 : 15);
-
-      if (y >= listStartY && y <= listEndY) {
-        for (let i = 0; i < this.shopProducts.length; i++) {
-          const product = this.shopProducts[i];
-          const itemY = listStartY + i * (itemHeight + itemPadding) - this.shopScrollOffset;
-
-          if (itemY + itemHeight < listStartY || itemY > listEndY) continue;
-
-          const buyButtonWidth = isMobile ? 60 : 80;
-          const buyButtonHeight = isMobile ? 32 : 40;
-          const buyButtonX = itemX + itemWidth - buyButtonWidth - (isMobile ? 10 : 15);
-          const buyButtonY = itemY + (itemHeight - buyButtonHeight) / 2;
-
-          if (y >= buyButtonY && y <= buyButtonY + buyButtonHeight &&
-              x >= buyButtonX && x <= buyButtonX + buyButtonWidth) {
-            if (this.coins >= product.price) {
-              this.clickedButton = `shop_buy_${product.id}`;
-              this.clickAnimation = 1;
-              setTimeout(() => {
-                this.clickedButton = null;
-                this.clickAnimation = 0;
-                if (this.onShopBuy) {
-                  this.onShopBuy(product);
-                }
-              }, 150);
-              return true;
-            }
-          }
-        }
-      }
-    }
-
-    return true;
-  }
-
   handleSkillsClick(x, y) {
-    if (!this.showSkills) return false;
+    if (!this.showSkills && !this.showShop) return false;
     const { panel, rows, top, bottom } = this.getSkillsLayout();
     const close = this.isPointInButton(x, y, panel.button);
     const row = y >= top && y <= bottom && rows.find(r => r.enabled && this.isPointInButton(x, y, r.button));
@@ -2568,7 +2092,8 @@ export default class UI {
     this.playClickFeedback(close || row.product);
     setTimeout(() => {
       this.clickedButton = null;
-      if (close) this.closeSkills();
+      if (close && this.showShop) this.closeShop();
+      else if (close) this.closeSkills();
       else if (row.product) this.onShopBuy?.(row.item);
       else this.onSkillUnlock?.(row.item.id);
     }, 150);

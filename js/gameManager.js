@@ -3,7 +3,7 @@ import MemoryRelay, { RELAY_TOTAL } from './memoryRelay.js';
 import ComboManager from './comboManager.js';
 import EggManager from './eggManager.js';
 import TapEffects from './tapEffects.js';
-import { MEMORY_COVER, MEMORY_TARGET } from './constants/colors.js';
+import { COLOR_SCHEME, MEMORY_COVER, MEMORY_TARGET } from './constants/colors.js';
 
 export default class GameManager {
   constructor(width, height, safeArea) {
@@ -391,11 +391,12 @@ export default class GameManager {
   }
 
   getBoardBounds() {
-    return { ...this.generator.computeBounds(), radius: 10 };
+    const covered = this.isPaused || this.memory?.phase === 'recall';
+    return { ...this.generator.computeBounds(), radius: 18, color: covered ? MEMORY_COVER.edge : COLOR_SCHEME.board };
   }
 
   render(ctx) {
-    const { x: clipX, y: clipY, width: clipW, height: clipH, radius: clipRadius } = this.getBoardBounds();
+    const { x: clipX, y: clipY, width: clipW, height: clipH, radius: clipRadius, color } = this.getBoardBounds();
 
     ctx.save();
     ctx.beginPath();
@@ -411,8 +412,7 @@ export default class GameManager {
     ctx.closePath();
     ctx.clip();
 
-    // Restore the original warm, opaque number board.
-    ctx.fillStyle = '#FFFAF5';
+    ctx.fillStyle = color;
     ctx.fillRect(clipX, clipY, clipW, clipH);
 
     ctx.save();

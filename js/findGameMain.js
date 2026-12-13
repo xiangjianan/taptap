@@ -1,5 +1,5 @@
 import { SCREEN_WIDTH, SCREEN_HEIGHT, getContext, getCanvas, SAFE_AREA } from './render';
-import { pill } from './candyArt';
+import { pill } from './gameArt';
 import GameManager from './gameManager';
 import UI from './ui';
 import SoundManager from './soundManager';
@@ -278,7 +278,7 @@ export default class FindGameMain {
         else if (this.ui.showScoreHistory) this.ui.handleScoreHistoryTouchStart(y);
         else this.ui.handleTouchStart(y);
       }
-      if (!this.ui.beginHomePress(x, y) && !this.ui.showShop) this.handleInput(x, y);
+      if (!this.ui.beginHomePress(x, y)) this.handleInput(x, y);
     };
 
     const handleTouchMove = event => {
@@ -301,8 +301,6 @@ export default class FindGameMain {
       if (this.ui.homePress) {
         if (touchMoved && this.ui.homePress.source === 'panel') this.ui.cancelHomePress();
         else this.ui.releaseHomePress(x, y);
-      } else if (this.ui.showShop && !touchMoved) {
-        this.handleInput(x, y);
       }
       finishScroll();
     };
@@ -401,6 +399,8 @@ export default class FindGameMain {
       this.closeAchievements();
     };
     
+    this.ui.onSoundChange = enabled => this.soundManager.setEnabled(enabled);
+
     this.ui.onModeChange = (mode) => {
       this.saveGameMode(mode);
     };
@@ -603,8 +603,7 @@ export default class FindGameMain {
   handleEggTriggered(egg) {
     this.soundManager.playUiClick();
     this.vibrationManager.vibrateCorrect();
-    this.ui.triggerEggEffect();
-    this.ui.showFloatingText(this.ui.width / 2, this.ui.height / 2, `+${egg.reward.amount} 💰`, '#10B981');
+    this.ui.triggerEggEffect(egg.reward.amount);
 
     this.ui.achievementsData = this.achievementManager.getAllAchievements();
 
@@ -823,59 +822,13 @@ export default class FindGameMain {
     const bgState = this.ui.getBackgroundState();
     const intensity = bgState.comboIntensity;
 
-    if (intensity < 0.1) {
-      // Static background
-      const gradient = ctx.createLinearGradient(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-      gradient.addColorStop(0, '#FFFAF5');
-      gradient.addColorStop(0.5, '#FFF3E8');
-      gradient.addColorStop(1, '#FFF7F0');
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-      return;
-    }
-
+    // A subtle change in the paper tone marks long streaks without tinting the numbers.
     const phase = bgState.phase;
-
-    // Flowing gradient based on combo intensity
-    const baseColors = ['#FFFAF5', '#FFF3E8', '#FFF7F0'];
-    const warmColors = ['#FFF3E8', '#FFE8D6', '#FFF0E0'];
-    const hotColors = ['#FFE4CC', '#FFD4B8', '#FFE0C8'];
-
-    const blendFactor = Math.min(1, (intensity - 0.5) / 1.0);
-
-    function hexToRgb(hex) {
-      const r = parseInt(hex.slice(1, 3), 16);
-      const g = parseInt(hex.slice(3, 5), 16);
-      const b = parseInt(hex.slice(5, 7), 16);
-      return [r, g, b];
-    }
-
-    function rgbToHex(r, g, b) {
-      return '#' + [r, g, b].map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
-    }
-
-    function lerpColor(c1, c2, t) {
-      const [r1, g1, b1] = hexToRgb(c1);
-      const [r2, g2, b2] = hexToRgb(c2);
-      return rgbToHex(r1 + (r2 - r1) * t, g1 + (g2 - g1) * t, b1 + (b2 - b1) * t);
-    }
-
-    const colors = baseColors.map((base, i) => {
-      const warm = lerpColor(base, warmColors[i], blendFactor);
-      return lerpColor(warm, hotColors[i], blendFactor * blendFactor);
-    });
-
-    // Animated gradient angle
-    const angleShift = Math.sin(phase) * 0.3;
-    const gx = SCREEN_WIDTH * 0.5 + Math.cos(angleShift) * SCREEN_WIDTH * 0.5;
-    const gy = SCREEN_HEIGHT * 0.5 + Math.sin(angleShift) * SCREEN_HEIGHT * 0.5;
-
-    const gradient = ctx.createLinearGradient(0, 0, gx, gy);
-    // Shift color stops with phase
-    const stopShift = Math.sin(phase * 0.7) * 0.15;
-    gradient.addColorStop(Math.max(0, 0 + stopShift), colors[0]);
-    gradient.addColorStop(Math.max(0, 0.5 + stopShift), colors[1]);
-    gradient.addColorStop(Math.min(1, 1), colors[2]);
+    const shift = Math.min(1, Math.max(0, intensity / 2));
+    const gradient = ctx.createLinearGradient(0, 0, SCREEN_WIDTH * (0.7 + Math.sin(phase) * 0.3), SCREEN_HEIGHT);
+    gradient.addColorStop(0, '#F6F7FC');
+    gradient.addColorStop(0.56, 'rgb(' + Math.round(241 - 6 * shift) + ', 243, 251)');
+    gradient.addColorStop(1, 'rgb(' + Math.round(243 - 17 * shift) + ', 246, 250)');
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
 
@@ -922,7 +875,7 @@ export default class FindGameMain {
 
     // 绘制危险暗角
     if (this.vignetteIntensity > 0.01) {
-      const alpha = this.vignetteIntensity * 0.85;
+      const alpha = this.vignetteIntensity * 0.45;
       const cx = SCREEN_WIDTH / 2;
       const cy = SCREEN_HEIGHT / 2;
       const maxR = Math.sqrt(cx * cx + cy * cy);
@@ -946,13 +899,12 @@ export default class FindGameMain {
   }
 
   renderGameAreaBorder(ctx) {
-    const { x, y, width, height, radius } = this.gameManager.getBoardBounds();
-    pill(ctx, x - 5, y - 2, width + 10, height + 10, radius + 5, '#DEB990');
-    pill(ctx, x - 5, y - 5, width + 10, height + 10, radius + 5, '#FFFEF9', '#EFCCAC', 1.5);
+    const { x, y, width, height, radius, color } = this.gameManager.getBoardBounds();
+    pill(ctx, x - 3, y - 3, width + 6, height + 6, radius + 3, color);
   }
 
   render(deltaTime = 0.016) {
-    this.renderGameBackground(ctx);
+    if (this.gameManager.gameState !== 'menu') this.renderGameBackground(ctx);
 
     if (this.gameManager.gameState === 'playing' || this.gameManager.gameState === 'completed' || this.gameManager.gameState === 'failed') {
       this.renderGameAreaBorder(ctx);
@@ -969,7 +921,7 @@ export default class FindGameMain {
       deltaTime
     );
 
-    this.renderEmotionalTimerEffects(ctx, deltaTime);
+    if (!this.ui.showModal) this.renderEmotionalTimerEffects(ctx, deltaTime);
   }
 
   loop() {

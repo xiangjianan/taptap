@@ -1,35 +1,33 @@
-// 波普糖果色系 (高饱和): 蔚蓝 #3B82F6 · 亮黄 #FBBF24 · 粉白 #FFFAF5
-// 点缀: 鲜珊瑚 #EF6C4A · 翠绿 #10B981 · 紫水晶 #8B5CF6
-
+// The title, controls and playfield share one high-contrast ink and a mode accent.
 export const COLOR_SCHEME = {
-  name: '波普糖果',
-  id: 'pop-candy',
-  background: '#FFFAF5',
-  backgroundEnd: '#FFF3E8',
-  primary: '#3B82F6',
-  secondary: '#FBBF24',
+  name: '寻数',
+  id: 'find-100',
+  background: '#F4F5FA',
+  backgroundEnd: '#EAEEFB',
+  primary: '#354DFF',
+  secondary: '#D5FB62',
   accent: '#10B981',
-  pink: '#EF6C4A',
-  gold: '#FBBF24',
-  danger: '#EF4444',
-  text: '#374151',
-  textSecondary: '#6B7280',
+  pink: '#FFADC6',
+  gold: '#FFD550',
+  danger: '#E53753',
+  text: '#12152A',
+  textSecondary: '#60667C',
   textLight: '#FFFFFF',
-  border: 'rgba(59, 130, 246, 0.15)',
-  borderActive: 'rgba(251, 191, 36, 0.45)',
-  borderSubtle: 'rgba(59, 130, 246, 0.1)',
-  shadow: 'rgba(0, 0, 0, 0.08)',
-  cardBg: 'rgba(255, 255, 255, 0.94)',
+  border: '#DFE2ED',
+  board: '#E1E5F2',
+  borderActive: '#354DFF',
+  borderSubtle: '#EBEDF4',
+  shadow: 'rgba(29, 36, 74, 0.06)',
+  cardBg: '#FFFFFF',
   cardBgSolid: '#FFFFFF',
-  buttonPrimary: '#F97316',
-  buttonPrimaryEnd: '#FB923C',
-  buttonSecondary: '#FB923C',
+  buttonPrimary: '#354DFF',
+  buttonPrimaryEnd: '#354DFF',
+  buttonSecondary: '#E9EDFF',
   buttonSuccess: '#10B981',
-  buttonDanger: '#EF4444',
-  // Covered cards never use these number-dependent colors.
-  numberColors: ['#205CC2', '#C33053', '#08795F', '#A45A09', '#7042C9', '#BB471D'],
-  numberFaces: ['#E5F3FF', '#FFE8EF', '#DCFAF0', '#FFF4CD', '#EFE9FF', '#FFEBDC'],
-  numberEdges: ['#A1C6F0', '#F4B3C5', '#97D8C3', '#E8CD89', '#C7B6F1', '#F3BF9F'],
+  buttonDanger: '#E53753',
+  numberColors: ['#233AC9', '#342578', '#126467', '#233AC9', '#1B2451', '#342578'],
+  numberFaces: ['#FFFFFF', '#F7F7FF', '#F5FFFD', '#F4F6FF', '#FFFFFF', '#FFFFFF'],
+  numberEdges: ['#FFFFFF', '#F7F7FF', '#F5FFFD', '#F4F6FF', '#FFFFFF', '#FFFFFF'],
   polygonColors: [
     'rgba(59, 130, 246, 0.06)', 'rgba(251, 191, 36, 0.06)',
     'rgba(20, 184, 166, 0.06)', 'rgba(239, 68, 68, 0.06)',
@@ -40,12 +38,12 @@ export const COLOR_SCHEME = {
     'rgba(59, 130, 246, 0.06)', 'rgba(251, 191, 36, 0.06)',
     'rgba(20, 184, 166, 0.06)'
   ],
-  gradientStart: '#F97316',
-  gradientEnd: '#FB923C',
-  glowPrimary: 'rgba(59, 130, 246, 0.25)',
-  glowAccent: 'rgba(251, 191, 36, 0.25)',
-  glassBg: 'rgba(255, 255, 255, 0.85)',
-  glassBorder: 'rgba(59, 130, 246, 0.1)'
+  gradientStart: '#354DFF',
+  gradientEnd: '#354DFF',
+  glowPrimary: 'rgba(53, 77, 255, 0.20)',
+  glowAccent: 'rgba(16, 185, 129, 0.20)',
+  glassBg: '#FFFFFF',
+  glassBorder: '#E6E8F1'
 };
 
 export function getColorScheme() {
@@ -97,14 +95,14 @@ export const BRUTALISM_STYLES = {
 };
 
 export const MEMORY_COVER = {
-  cell: '#F0EBFF',
-  edge: '#C9BAF7',
-  ink: '#7050BE',
+  cell: '#E1DBFF',
+  edge: '#FFFFFF',
+  ink: '#633BD7',
   clicked: COLOR_SCHEME.buttonSuccess
 };
 
 export const MEMORY_TARGET = {
-  cell: '#FFF1BF',
-  edge: '#EDC45F',
+  cell: '#D5FB62',
+  edge: '#D5FB62',
   clicked: COLOR_SCHEME.buttonSuccess
 };
