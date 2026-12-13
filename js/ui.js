@@ -501,12 +501,16 @@ export default class UI {
 
     // Install hit targets before the first animation frame, including after restarting.
     const layout = this.getMenuLayout();
-    const { margin, switcherY, width, switcherHeight, heroX, edge, scale, soundX, toolbarY } = layout;
+    const { margin, switcherY, width, switcherHeight, heroX, edge, scale } = layout;
     Object.assign(this.modeSwitcher, { x: margin, y: switcherY, width, height: switcherHeight });
     this.mascotBox = { x: heroX - 85 * scale, y: edge - 205 * scale, width: 170 * scale, height: 205 * scale };
-    this.soundButton = { x: soundX - 22, y: toolbarY - 22, width: 44, height: 44 };
     this.modePosition = MODES.indexOf(this.activeMode);
     this.buttons = this._buildMenuButtons(layout);
+  }
+
+  get soundButton() {
+    const { soundX, toolbarY } = this.getMenuLayout();
+    return { x: soundX - 22, y: toolbarY - 22, width: 44, height: 44 };
   }
 
   getMenuLayout() {
@@ -535,8 +539,10 @@ export default class UI {
     const extra = Math.max(0, (edge - headerBottom - 10) / scale - 340) * 0.56;
     const heroX = heroWidth / 2;
     const toolbarY = menuButton ? menuButton.top + menuButton.height / 2 : top + 38;
-    const soundX = menuButton ? (menuButton.left ?? this.width - 104) - 32 : this.width - 38;
-    return { wide, split, width, margin, edge, heroX, scale, extra, toolbarY, soundX,
+    const coinX = 20;
+    const coinWidth = 30 + Math.min(70, String(this.coins).length * 10);
+    const soundX = coinX + coinWidth + 4 + 22;
+    return { wide, split, width, margin, edge, heroX, scale, extra, toolbarY, coinX, coinWidth, soundX,
       switcherY, switcherHeight, startY, startButtonHeight, navY, navHeight };
   }
 
@@ -627,7 +633,7 @@ export default class UI {
     const button = this.buttons.find(b => this.isPointInButton(x, y, b));
     const segment = this.isPointInModeSwitcher(x, y);
     const mascot = this.mascotBox && this.isPointInButton(x, y, this.mascotBox);
-    const sound = this.soundButton && this.isPointInButton(x, y, this.soundButton);
+    const sound = this.isPointInButton(x, y, this.soundButton);
     this.homePress = { source: 'menu', button, segment, mascot, sound };
     this.modeSwitcher.clickedSegment = segment;
     return true;
@@ -1089,7 +1095,7 @@ export default class UI {
   }
 
   renderMenu(ctx) {
-    const { wide, split, edge, heroX, scale, extra, toolbarY, soundX, switcherY, switcherHeight, margin, width, startY, startButtonHeight, navY } = this.getMenuLayout();
+    const { wide, split, edge, heroX, scale, extra, toolbarY, coinX, coinWidth, soundX, switcherY, switcherHeight, margin, width, startY, startButtonHeight, navY } = this.getMenuLayout();
     const cx = margin + width / 2;
     const mode = this.activeMode;
     ctx.save();
@@ -1101,9 +1107,9 @@ export default class UI {
     const time = this.reducedMotion ? 0 : this.shimmerTime;
     poster(ctx, heroX, edge, scale, time, this.reducedMotion ? 0 : this.mascotWink, (this.modePosition - 1) * 3, 'search', extra);
     if (!wide) pill(ctx, 0, edge, this.width, this.height - edge + 44, 34, white);
-    if (this.homePress?.sound) oval(ctx, soundX, toolbarY, 21, 21, wide ? cloud : 'rgba(255, 255, 255, 0.18)');
-    icon(ctx, this.soundEnabled ? 'sound' : 'muted', soundX, toolbarY, 23, wide ? ink : white);
-    this.drawCoins(ctx, 20, toolbarY, 108, white);
+    if (this.homePress?.sound) oval(ctx, soundX, toolbarY, 21, 21, 'rgba(255, 255, 255, 0.18)');
+    icon(ctx, this.soundEnabled ? 'sound' : 'muted', soundX, toolbarY, 23, white);
+    this.drawCoins(ctx, coinX, toolbarY, coinWidth, white);
     this.drawModeSwitcher(ctx);
     if (!this.achievementNotifications.length || this.hasForegroundPanel()) {
       label(ctx, mode.tip, cx, (switcherY + switcherHeight + startY) / 2, width < 320 ? 13 : 14,

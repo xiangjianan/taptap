@@ -41,6 +41,13 @@ for (const [w, h, top, bottom] of [[320, 568, 64, 0], [375, 812, 0, 0], [393, 85
   assert.equal(ui.gameMode, 'timed');
   const sounds = [];
   ui.onSoundChange = value => sounds.push(value);
+  for (const balance of [0, 999999999, 11200]) {
+    ui.setCoins(balance);
+    const { coinX, coinWidth, soundX, toolbarY } = ui.getMenuLayout();
+    assert.deepEqual(center(ui.soundButton), [soundX, toolbarY]);
+    assert.equal(ui.soundButton.x, coinX + coinWidth + 4);
+    assert.ok(ui.soundButton.x + ui.soundButton.width <= w - 104 - 48);
+  }
   const sound = center(ui.soundButton);
   assert.ok(ui.soundButton.width >= 44 && ui.soundButton.height >= 44);
   assert.ok(sound[0] <= w - 22 && sound[1] >= 22);
