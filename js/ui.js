@@ -233,7 +233,7 @@ export default class UI {
   handleModeSwitcherClick(x, y) {
     const segment = this.isPointInModeSwitcher(x, y);
     if (!segment) return false;
-    this.playClickFeedback();
+    this.playClickFeedback(segment === this.gameMode ? 'tap' : segment);
     if (segment !== this.gameMode) this.onSelectMode(segment);
     return true;
   }
@@ -664,12 +664,12 @@ export default class UI {
     if (sound && this.isPointInButton(x, y, this.soundButton)) {
       this.soundEnabled = !this.soundEnabled;
       this.onSoundChange?.(this.soundEnabled);
-      if (this.soundEnabled) this.playClickFeedback();
+      if (this.soundEnabled) this.playClickFeedback('soundOn');
       return true;
     }
     if (mascot && this.isPointInButton(x, y, this.mascotBox)) {
       this.mascotWink = 1;
-      this.playClickFeedback();
+      this.playClickFeedback('mascot');
     }
     if ((button && this.buttons.includes(button) && this.isPointInButton(x, y, button)) ||
         (segment && this.isPointInModeSwitcher(x, y) === segment)) this.handleClick(x, y);
@@ -681,12 +681,12 @@ export default class UI {
     this.modeSwitcher.clickedSegment = null;
   }
 
-  playClickFeedback(playSound = true) {
+  playClickFeedback(sound = this.clickedButton || 'tap') {
     if (this.feedbackPoint && !this.feedbackTriggered) {
       this.tapFeedback.emitContact(this.feedbackPoint, 'ui', this.clickedButton);
       this.feedbackTriggered = true;
     }
-    if (playSound && this.onPlayClickSound) this.onPlayClickSound();
+    if (sound) this.onPlayClickSound?.(sound);
   }
 
   handleClick(x, y) {
@@ -711,7 +711,7 @@ export default class UI {
       const btn = this.eggCloseButton;
       if (x >= btn.x && x <= btn.x + btn.width &&
           y >= btn.y && y <= btn.y + btn.height) {
-        if (this.onPlayClickSound) this.onPlayClickSound();
+        this.playClickFeedback('panel_close');
         this.eggTriggered = false;
         this.eggTriggerTime = 0;
         this.eggCloseButton = null;
@@ -739,7 +739,7 @@ export default class UI {
           this.scoreHistoryTab = tab.id;
           this.scoreHistoryScrollOffset = 0;
           this.scoreHistoryScrollVelocity = 0;
-          this.playClickFeedback();
+          this.playClickFeedback('tab');
         }
       }
       if (this.isPointInButton(x, y, layout.button)) {
@@ -769,7 +769,7 @@ export default class UI {
       if (this.isPointInButton(x, y, button)) {
         if (button.id === 'hint' && this.hintCount <= 0) return true;
         if (button.id === 'pause') {
-          this.playClickFeedback();
+          this.playClickFeedback('pause');
           if (this.onTogglePause) this.onTogglePause();
           return true;
         }
@@ -2088,8 +2088,8 @@ export default class UI {
     const row = y >= top && y <= bottom && rows.find(r => r.enabled && this.isPointInButton(x, y, r.button));
     if (!close && !row) return true;
     this.clickedButton = close ? panel.button.id : row.button.id;
-    // Skill unlocks play a single sound once the purchase result is known.
-    this.playClickFeedback(close || row.product);
+    // Purchases play a single confirmation once the result is known.
+    this.playClickFeedback(close ? 'panel_close' : row.item.id === 'reset_game' ? 'tap' : false);
     setTimeout(() => {
       this.clickedButton = null;
       if (close && this.showShop) this.closeShop();

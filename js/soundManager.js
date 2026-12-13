@@ -1,233 +1,202 @@
-import { AudioGenerator } from './audioGenerator';
+import { SAMPLE_RATE, synthesize } from './audioGenerator.js';
+
+// Match the left-to-right order of the selector and the four home shortcuts.
+const UI_SOUNDS = {
+  timed: ['select', 0.85], untimed: ['select', 1.01], memory: ['select', 1.27],
+  instructions: ['tap', 1], skills: ['tap', 1.12], scoreHistory: ['tap', 1.26], achievements: ['tap', 1.5],
+  start: ['start'], nextLevel: ['start', 1.12], playAgain: ['start'], tryAgain: ['start'],
+  refresh: ['start', 0.9], restart: ['start', 0.9], resume: ['select'],
+  menu: ['back'], instructions_ok: ['back'], panel_close: ['back'], cancel: ['back'],
+  pause: ['tap', 0.8], tab: ['select'], mascot: ['mascot'], soundOn: ['select', 1.15],
+  hint: ['hint'], unlock: ['coin'], neutral: ['neutral']
+};
+
+const MAX_VOICES = 6;
+
+// WeChat can invalidate a player during interruption or while changing scenes.
+function stop(player) {
+  try { player?.stop(); } catch (e) { /* already inactive */ }
+}
+
+function dispose(clip) {
+  try { clip?.destroy(); } catch (e) { /* already released */ }
+}
 
 export default class SoundManager {
   constructor() {
-    this.sounds = {};
     this.enabled = true;
     this.volume = 0.5;
-    this.useGeneratedAudio = false;
+    this.context = null;
+    this.master = null;
+    this.buffers = new Map();
+    this.voices = new Set();
+    this.sounds = {};
+    this.lastCoin = -Infinity;
+    this.native = false;
   }
 
   init() {
-    this.useGeneratedAudio = true;
-    
-    if (typeof wx === 'undefined' || !wx.createInnerAudioContext) return;
-    
-    try {
-      this.sounds.click = wx.createInnerAudioContext();
-      this.sounds.click.src = 'audio/click.wav';
-      this.sounds.click.volume = this.volume * 0.5;
-      const clickSound = this.sounds.click;
-      clickSound.onError(() => {
-        try { clickSound.destroy(); } catch (e) {}
-        if (this.sounds.click === clickSound) this.sounds.click = null;
-        this.useGeneratedAudio = true;
-      });
-
-      this.sounds.uiClick = wx.createInnerAudioContext();
-      this.sounds.uiClick.src = 'audio/click-ui.mp3';
-      this.sounds.uiClick.volume = this.volume * 0.4;
-      this.sounds.uiClick.obeyMuteSwitch = false;
-      this.sounds.uiClick.onError(() => {
-        this.sounds.uiClick = null;
-      });
-      
-      this.sounds.error = wx.createInnerAudioContext();
-      this.sounds.error.src = 'audio/error.wav';
-      this.sounds.error.onError(() => {
-        this.useGeneratedAudio = true;
-      });
-      
-      this.sounds.complete = wx.createInnerAudioContext();
-      this.sounds.complete.src = 'audio/highscore.mp3';
-      this.sounds.complete.onError(() => {
-        this.useGeneratedAudio = true;
-      });
-      
-      this.sounds.coin = wx.createInnerAudioContext();
-      this.sounds.coin.src = 'audio/coin.wav';
-      this.sounds.coin.volume = this.volume * 0.6;
-      this.sounds.coin.onError(() => {
-        this.sounds.coin = null;
-      });
-
-      this.sounds.egg = wx.createInnerAudioContext();
-      this.sounds.egg.src = 'audio/egg.wav';
-      this.sounds.egg.onError(() => {
-        console.log('Egg audio load error, will use fallback');
-      });
-      this.sounds.egg.onCanplay(() => {
-        console.log('Egg audio ready to play');
-      });
-
-      this.sounds.fail = wx.createInnerAudioContext();
-      this.sounds.fail.src = 'audio/fail.wav';
-      this.sounds.fail.volume = this.volume * 0.35;
-      this.sounds.fail.onError(() => {
-        this.useGeneratedAudio = true;
-      });
-    } catch (e) {
-      this.useGeneratedAudio = true;
+    if (typeof wx === 'undefined' || this.context || this.native) return;
+    if (typeof wx.createWebAudioContext === 'function') {
+      try {
+        this.context = wx.createWebAudioContext();
+        this.bufferFor('tap');
+        this.bufferFor('click');
+        return;
+      } catch (e) {
+        this.closeContext();
+      }
     }
+    this.initNative();
+  }
+
+  // Older WeChat players reuse one packaged clip per effect. Preload the
+  // frequent controls and only allocate the less common sounds on demand.
+  initNative() {
+    if (typeof wx === 'undefined' || typeof wx.createInnerAudioContext !== 'function') return;
+    this.native = true;
+    for (const name of ['tap', 'start', 'select', 'click', 'error']) this.nativeClip(name);
+  }
+
+  nativeClip(name) {
+    if (name in this.sounds) return this.sounds[name];
+    let clip;
+    const discard = () => {
+      if (this.sounds[name] !== clip) return;
+      this.sounds[name] = null;
+      dispose(clip);
+    };
+    try {
+      clip = wx.createInnerAudioContext();
+      this.sounds[name] = clip;
+      clip.onError?.(discard);
+      clip.volume = this.volume;
+      clip.src = 'audio/' + name + '.wav';
+    } catch (e) {
+      discard();
+    }
+    return this.sounds[name];
+  }
+
+  bufferFor(name) {
+    if (!this.buffers.has(name)) {
+      const samples = synthesize(name);
+      const buffer = this.context.createBuffer(1, samples.length, SAMPLE_RATE);
+      buffer.getChannelData(0).set(samples);
+      this.buffers.set(name, buffer);
+    }
+    return this.buffers.get(name);
+  }
+
+  playBuffer(name, rate) {
+    // Create / resume browser audio inside the original user gesture.
+    if (!this.context && typeof window !== 'undefined') {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (Audio) this.context = new Audio({ latencyHint: 'interactive' });
+    }
+    const ctx = this.context;
+    if (!ctx) return;
+    if (!this.master) {
+      this.master = ctx.createGain();
+      this.master.gain.value = this.volume;
+      this.master.connect(ctx.destination);
+    }
+
+    // A buffer can be reused. Its playback source is always one-shot.
+    const source = ctx.createBufferSource();
+    source.buffer = this.bufferFor(name);
+    source.playbackRate.value = rate;
+    source.connect(this.master);
+    source.onended = () => this.voices.delete(source);
+    if (this.voices.size >= MAX_VOICES) {
+      const oldest = this.voices.values().next().value;
+      this.voices.delete(oldest);
+      stop(oldest);
+    }
+    source.start(0);
+    this.voices.add(source);
+    if (ctx.state === 'suspended' || ctx.state === 'interrupted') ctx.resume?.()?.catch?.(() => {});
+  }
+
+  play(name, rate = 1) {
+    if (!this.enabled || !this.volume) return;
+    if (!this.native) {
+      try {
+        this.playBuffer(name, rate);
+        return;
+      } catch (e) {
+        // Some WeChat builds expose a partial Web Audio implementation.
+        this.closeContext();
+        this.initNative();
+      }
+    }
+    if (!this.native) return;
+    const clip = this.nativeClip(name) || this.sounds.tap;
+    if (!clip) return;
+    if (clip.paused === false) stop(clip);
+    if (clip.playbackRate !== undefined) {
+      try { clip.playbackRate = rate; } catch (e) { /* use the original pitch */ }
+    }
+    try { clip.play(); } catch (e) { /* playback interrupted */ }
+  }
+
+  playUiClick(action) {
+    const [name, rate] = UI_SOUNDS[action] || ['tap'];
+    if (name === 'start' || action === 'menu') this.stopAll();
+    this.play(name, rate);
   }
 
   playClick(comboCount = 0) {
-    if (!this.enabled) return;
-
-    if (!this.sounds.click) {
-      try {
-        AudioGenerator.generateClickSound(comboCount);
-      } catch (e) {}
-      return;
-    }
-
-    try {
-      this.sounds.click.stop();
-      // 连击越高，播放速率越快（频率越高）
-      const rate = Math.min(1 + comboCount * 0.06, 2.5);
-      if (this.sounds.click.playbackRate !== undefined) {
-        this.sounds.click.playbackRate = rate;
-      }
-      this.sounds.click.play();
-
-    } catch (e) {}
+    this.play('click', Math.min(1 + comboCount * 0.06, 2.5));
   }
 
-  playUiClick() {
-    if (!this.enabled) return;
-
-    if (this.sounds.uiClick) {
-      try {
-        this.sounds.uiClick.stop();
-        this.sounds.uiClick.play();
-        return;
-      } catch (e) {
-        this.sounds.uiClick = null;
-      }
-    }
-
-    try {
-      AudioGenerator.generateClickSound();
-    } catch (e) {}
-  }
-
-  playError() {
-    if (!this.enabled) return;
-    
-    if (this.useGeneratedAudio) {
-      try {
-        AudioGenerator.generateErrorSound();
-      } catch (e) {}
-      return;
-    }
-    
-    if (!this.sounds.error) return;
-    try {
-      this.sounds.error.stop();
-      this.sounds.error.play();
-    } catch (e) {}
-  }
-
-  playComplete() {
-    if (!this.enabled) return;
-    
-    if (this.useGeneratedAudio) {
-      try {
-        AudioGenerator.generateCompleteSound();
-      } catch (e) {}
-      return;
-    }
-    
-    if (!this.sounds.complete) return;
-    try {
-      this.sounds.complete.stop();
-      this.sounds.complete.play();
-    } catch (e) {}
-  }
+  playError() { this.play('error'); }
+  playRound() { this.play('round'); }
+  playComplete() { this.play('complete'); }
+  playFail() { this.play('fail'); }
+  playEgg() { this.play('egg'); }
 
   playCoin() {
-    if (!this.enabled) return;
-
-    if (this.sounds.coin) {
-      try {
-        this.sounds.coin.stop();
-        this.sounds.coin.play();
-        return;
-      } catch (e) {}
-    }
-
-    try {
-      AudioGenerator.generateClickSound();
-    } catch (e) {}
+    // Skill bonuses, achievements and random drops may all reward the same tap.
+    const now = Date.now();
+    if (!this.enabled || now - this.lastCoin < 650) return;
+    this.lastCoin = now;
+    this.play('coin');
   }
 
-  playEgg() {
-    if (!this.enabled) return;
-
-    if (this.useGeneratedAudio) {
-      try {
-        AudioGenerator.generateEggSound();
-      } catch (e) {}
-      return;
-    }
-
-    if (!this.sounds.egg) {
-      console.log('Egg sound not initialized');
-      return;
-    }
-    try {
-      this.sounds.egg.stop();
-      this.sounds.egg.play();
-      console.log('Playing egg sound');
-    } catch (e) {
-      console.log('Error playing egg sound:', e);
-    }
-  }
-
-  playFail() {
-    if (!this.enabled) return;
-
-    if (this.useGeneratedAudio) {
-      try {
-        AudioGenerator.generateFailSound();
-      } catch (e) {}
-      return;
-    }
-
-    if (!this.sounds.fail) return;
-    try {
-      this.sounds.fail.stop();
-      this.sounds.fail.play();
-    } catch (e) {}
-  }
-
-  playBackground() {
-  }
-
-  stopBackground() {
+  stopAll() {
+    for (const source of this.voices) stop(source);
+    this.voices.clear();
+    for (const clip of Object.values(this.sounds)) stop(clip);
+    this.lastCoin = -Infinity;
   }
 
   setEnabled(enabled) {
     this.enabled = enabled;
+    if (!enabled) this.stopAll();
   }
 
   setVolume(volume) {
     this.volume = Math.max(0, Math.min(1, volume));
-    for (const key in this.sounds) {
-      if (this.sounds[key]) {
-        this.sounds[key].volume = this.volume;
-      }
+    if (this.master) this.master.gain.value = this.volume;
+    for (const clip of Object.values(this.sounds)) {
+      if (clip) clip.volume = this.volume;
     }
   }
 
+  closeContext() {
+    this.buffers.clear();
+    this.voices.clear();
+    try { this.context?.close?.()?.catch?.(() => {}); } catch (e) { /* already closed */ }
+    this.context = null;
+    this.master = null;
+  }
+
   destroy() {
-    for (const key in this.sounds) {
-      if (this.sounds[key]) {
-        try {
-          this.sounds[key].destroy();
-        } catch (e) {}
-      }
-    }
+    this.stopAll();
+    this.closeContext();
+    for (const clip of Object.values(this.sounds)) dispose(clip);
     this.sounds = {};
+    this.native = false;
   }
 }

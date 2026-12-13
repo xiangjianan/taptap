@@ -127,7 +127,6 @@ export default class FindGameMain {
     this.rewardManager.setSkillManager(this.skillManager);
     this.skillManager.setCoinManager(this.coinManager);
     this.achievementManager.setCoinManager(this.coinManager);
-    this.achievementManager.setSoundManager(this.soundManager);
     this.eggManager.setCoinManager(this.coinManager);
     this.eggManager.setAchievementManager(this.achievementManager);
 
@@ -152,8 +151,9 @@ export default class FindGameMain {
   setupLifecycleListeners() {
     if (typeof wx !== 'undefined') {
       wx.onHide(() => {
+        this.soundManager.stopAll();
+        this.ui.cancelHomePress();
         if (this.gameManager.gameState === 'playing') {
-          this.ui.cancelHomePress();
           this.gameManager.pauseTimer();
           this.ui.isPaused = true;
           this.saveGameState();
@@ -384,8 +384,8 @@ export default class FindGameMain {
       this.startNextLevel(level);
     };
 
-    this.ui.onPlayClickSound = () => {
-      this.soundManager.playUiClick();
+    this.ui.onPlayClickSound = action => {
+      this.soundManager.playUiClick(action);
       this.vibrationManager.vibrateShort();
     };
 
@@ -457,11 +457,12 @@ export default class FindGameMain {
     };
     
     this.gameManager.onNeutralTap = () => {
-      this.soundManager.playUiClick();
+      this.soundManager.playUiClick('neutral');
     };
 
     this.gameManager.onError = (center, penalty) => {
-      this.soundManager.playError();
+      // A penalty that ends a timed run already has its own result melody.
+      if (!this.gameManager.isTimedMode() || this.gameManager.getTimeLeft() > 0) this.soundManager.playError();
       this.vibrationManager.vibrateError();
       if (this.gameManager.memory) return;
       if (this.gameManager.isTimedMode()) {
@@ -477,7 +478,8 @@ export default class FindGameMain {
     
     this.gameManager.onCorrectClick = (center, comboLevel, timeReward) => {
       if (this.gameManager.memory) {
-        this.soundManager.playClick(this.gameManager.currentNumber - 1);
+        if (this.gameManager.memory.phase === 'cleared') this.soundManager.playRound();
+        else this.soundManager.playClick(this.gameManager.currentNumber - 1);
         if (this.gameManager.memory.canTap) this.vibrationManager.vibrateCorrect();
         else this.vibrationManager.vibrateMedium();
         return;
@@ -509,7 +511,8 @@ export default class FindGameMain {
       if (coinBonus > 0 && count > 3) {
         this.ui.coins = this.gameManager.coinManager.getCoins();
         this.ui.showCoinFlyEffect(coinBonus, center);
-        this.soundManager.playCoin();
+        // A permanent coin skill pays out on every tap after the third.
+        if (count === 4) this.soundManager.playCoin();
       }
 
       const comboThresholds = [5, 10, 20];
@@ -548,12 +551,11 @@ export default class FindGameMain {
 
     this.gameManager.onRewardTriggered = (reward) => {
       this.ui.showRewardNotification(reward);
-      this.soundManager.playUiClick();
+      this.soundManager.playCoin();
     };
 
     this.gameManager.onMilestone = (milestone) => {
       this.ui.showMilestoneEffect(milestone);
-      this.soundManager.playUiClick();
     };
 
     this.ui.onUseHint = () => {
@@ -601,7 +603,7 @@ export default class FindGameMain {
   }
 
   handleEggTriggered(egg) {
-    this.soundManager.playUiClick();
+    this.soundManager.playEgg();
     this.vibrationManager.vibrateCorrect();
     this.ui.triggerEggEffect(egg.reward.amount);
 
@@ -613,7 +615,6 @@ export default class FindGameMain {
       for (const a of unlockedAchievements) {
         if (a.reward && a.reward.type === 'coins' && a.reward.amount > 0) {
           this.ui.showCoinFlyEffect(a.reward.amount, { x: this.ui.width / 2, y: this.ui.height / 2 });
-          this.soundManager.playCoin();
         }
       }
     }
@@ -723,7 +724,6 @@ export default class FindGameMain {
       for (const a of unlockedAchievements) {
         if (a.reward && a.reward.type === 'coins' && a.reward.amount > 0) {
           this.ui.showCoinFlyEffect(a.reward.amount, { x: this.ui.width / 2, y: this.ui.height / 2 });
-          this.soundManager.playCoin();
         }
       }
     }
@@ -1054,6 +1054,7 @@ export default class FindGameMain {
     const result = this.shopManager.buy(product.id);
 
     if (result.success) {
+      this.soundManager.playUiClick('unlock');
       this.ui.showFloatingText(this.ui.width / 2, this.ui.height / 2, `+${result.itemsAdded} 💡`, '#10B981');
     } else {
       this.soundManager.playError();
@@ -1092,7 +1093,7 @@ export default class FindGameMain {
     const result = this.skillManager.unlockSkill(skillId);
 
     if (result) {
-      this.soundManager.playUiClick();
+      this.soundManager.playUiClick('unlock');
       this.ui.showFloatingText(this.ui.width / 2, this.ui.height / 2, `解锁 ${skill.name}!`, '#10B981', 'skills');
       this.ui.skillsData = this.skillManager.getSkillProgress();
     } else {

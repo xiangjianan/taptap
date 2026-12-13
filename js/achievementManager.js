@@ -5,7 +5,6 @@ export default class AchievementManager {
     this.progress = new Map();
     this.pendingNotifications = [];
     this.coinManager = null;
-    this.soundManager = null;
     this.saveTimeout = null;
     this.pendingSave = false;
     this.initAchievements();
@@ -173,7 +172,7 @@ export default class AchievementManager {
     for (const [id, achievement] of this.achievements) {
       if (this.unlockedAchievements.has(id)) continue;
 
-      if (this.checkCondition(achievement.condition, eventType, data, id)) {
+      if (this.checkCondition(achievement.condition, eventType, data)) {
         this.unlockAchievement(id);
         newlyUnlocked.push(achievement);
       }
@@ -184,7 +183,7 @@ export default class AchievementManager {
 
   updateProgress(eventType, data) {
     switch (eventType) {
-      case 'game_complete':
+      case 'game_complete': {
         const gamesCompleted = this.progress.get('games_completed') || 0;
         this.progress.set('games_completed', gamesCompleted + 1);
         
@@ -192,13 +191,14 @@ export default class AchievementManager {
         this.progress.set('consecutive_games', consecutiveGames + 1);
         this.saveProgress();
         break;
+      }
 
       case 'game_fail':
         this.progress.set('consecutive_games', 0);
         this.saveProgress();
         break;
 
-      case 'level_complete':
+      case 'level_complete': {
         if (data.errors === 0) {
           const targetLevel = data.level;
           const consecutiveKey = `consecutive_perfect_level${targetLevel}`;
@@ -218,10 +218,11 @@ export default class AchievementManager {
         this.progress.set('total_numbers_found', totalNumbers + (data.totalNumbers || 0));
         this.saveProgress();
         break;
+      }
     }
   }
 
-  checkCondition(condition, eventType, data, achievementId) {
+  checkCondition(condition, eventType, data) {
     switch (condition.type) {
       case 'level_complete':
         return eventType === 'level_complete' && data.level >= condition.level;
@@ -305,10 +306,6 @@ export default class AchievementManager {
     this.unlockedAchievements.add(id);
     this.pendingNotifications.push(achievement);
 
-    if (this.soundManager) {
-      this.soundManager.playComplete();
-    }
-
     if (achievement.reward && achievement.reward.type === 'coins' && this.coinManager) {
       this.coinManager.addCoins(achievement.reward.amount);
     }
@@ -336,10 +333,6 @@ export default class AchievementManager {
 
     this.unlockedAchievements.add(id);
     this.pendingNotifications.push(this.achievements.get(id));
-
-    if (this.soundManager) {
-      this.soundManager.playEgg();
-    }
 
     if (reward && reward.type === 'coins' && this.coinManager) {
       this.coinManager.addCoins(reward.amount);
@@ -496,10 +489,6 @@ export default class AchievementManager {
 
   setCoinManager(coinManager) {
     this.coinManager = coinManager;
-  }
-
-  setSoundManager(soundManager) {
-    this.soundManager = soundManager;
   }
 
   reset() {

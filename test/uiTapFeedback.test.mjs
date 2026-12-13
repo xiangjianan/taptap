@@ -45,6 +45,42 @@ try {
   globalThis.setTimeout = realSetTimeout;
 }
 
+const home = new UI(375, 812);
+const cues = [];
+home.initMenu();
+home.onPlayClickSound = action => cues.push(action);
+const middle = rect => [rect.x + rect.width / 2, rect.y + rect.height / 2];
+const tap = rect => {
+  const before = cues.length;
+  home.beginHomePress(...middle(rect));
+  assert.equal(cues.length, before, 'Holding a button must stay silent');
+  home.releaseHomePress(...middle(rect));
+};
+home.beginHomePress(...middle(home.buttons[0]));
+home.releaseHomePress(...middle(home.buttons[1]));
+home.beginHomePress(...middle(home.soundButton));
+home.cancelHomePress();
+home.releaseHomePress(...middle(home.soundButton));
+assert.deepEqual(cues, []);
+tap(home.modeSwitcher);
+tap(home.mascotBox);
+tap(home.soundButton);
+assert.deepEqual(cues, ['untimed', 'mascot'], 'Muting must not play a confirmation');
+tap(home.soundButton);
+assert.equal(cues.pop(), 'soundOn');
+globalThis.setTimeout = callback => callbacks.push(callback);
+try {
+  for (const button of home.buttons) {
+    button.action = () => {};
+    tap(button);
+    callbacks.shift()();
+  }
+  assert.deepEqual(cues.slice(2), ['start', 'instructions', 'skills', 'scoreHistory', 'achievements']);
+} finally {
+  globalThis.setTimeout = realSetTimeout;
+}
+console.log('Home audio: release-only cues, drag cancellation, modes, mascot, mute toggle and actions passed');
+
 for (const [width, height] of [[375, 812], [768, 1024], [1024, 768]]) {
   const sample = new UI(width, height);
   const buttons = sample._buildMenuButtons();
