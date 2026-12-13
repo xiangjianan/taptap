@@ -82,13 +82,7 @@ assert.equal(ordinary.getButtonScale('start'), null);
 console.log('Ordinary taps: baseline particles, button rebound and neutral-contact cleanup passed');
 
 // Exercise board input without importing render.js and its DOM setup.
-const { readFile } = await import('node:fs/promises');
-let gameSource = await readFile(new URL('../js/gameManager.js', import.meta.url), 'utf8');
-gameSource = gameSource.replace("import { SAFE_AREA } from './render';", 'const SAFE_AREA = { top: 0, bottom: 0 };');
-for (const name of ['bubbleGenerator', 'comboManager', 'eggManager', 'tapEffects', 'visualTheme']) {
-  gameSource = gameSource.replace(new RegExp(`'\\./${name}(?:\\.js)?'`), JSON.stringify(new URL(`../js/${name}.js`, import.meta.url).href));
-}
-const { default: GameManager } = await import(`data:text/javascript;base64,${Buffer.from(gameSource).toString('base64')}`);
+import GameManager from '../js/gameManager.js';
 const game = new GameManager(375, 812);
 game.gameState = 'playing';
 game.gameMode = 'untimed';

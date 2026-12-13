@@ -2,13 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-// Bypass render.js canvas setup while keeping the real UI input handlers.
-let source = await readFile(new URL('../js/ui.js', import.meta.url), 'utf8');
-source = source.replace("'./constants/colors'", JSON.stringify(new URL('../js/constants/colors.js', import.meta.url).href));
-source = source.replace("import { SAFE_AREA } from './render';", 'const SAFE_AREA = { top: 0, bottom: 0 };');
-source = source.replace("'./tapEffects.js'", JSON.stringify(new URL('../js/tapEffects.js', import.meta.url).href));
-source = source.replace("'./visualTheme.js'", JSON.stringify(new URL('../js/visualTheme.js', import.meta.url).href));
-const { default: UI } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+import UI from '../js/ui.js';
+
 const ui = new UI(375, 812);
 const callbacks = [];
 const realSetTimeout = globalThis.setTimeout;

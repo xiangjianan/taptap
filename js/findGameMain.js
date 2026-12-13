@@ -88,8 +88,8 @@ export default class FindGameMain {
       return;
     }
 
-    this.gameManager = new GameManager(SCREEN_WIDTH, SCREEN_HEIGHT);
-    this.ui = new UI(SCREEN_WIDTH, SCREEN_HEIGHT);
+    this.gameManager = new GameManager(SCREEN_WIDTH, SCREEN_HEIGHT, SAFE_AREA);
+    this.ui = new UI(SCREEN_WIDTH, SCREEN_HEIGHT, SAFE_AREA);
     this.soundManager = new SoundManager();
 
     this.vibrationManager = new VibrationManager();
@@ -465,6 +465,7 @@ export default class FindGameMain {
             this.ui.handleScoreHistoryScroll(e.deltaY);
           }
         } catch (error) {
+          // Ignore wheel events during a panel transition.
         }
       };
       
@@ -572,6 +573,7 @@ export default class FindGameMain {
     this.gameManager.onError = (center, penalty) => {
       this.soundManager.playError();
       this.vibrationManager.vibrateError();
+      if (this.gameManager.memory) return;
       if (this.gameManager.isTimedMode()) {
         if (penalty > 0) {
           this.ui.showFloatingText(center.x, center.y, `-${penalty}秒`, '#EF4444', 'tap');
@@ -584,6 +586,12 @@ export default class FindGameMain {
     };
     
     this.gameManager.onCorrectClick = (center, comboLevel, timeReward) => {
+      if (this.gameManager.memory) {
+        this.soundManager.playClick(this.gameManager.currentNumber - 1);
+        if (this.gameManager.memory.canTap) this.vibrationManager.vibrateCorrect();
+        else this.vibrationManager.vibrateMedium();
+        return;
+      }
       const comboCount = this.gameManager.getComboCount();
       this.soundManager.playClick(comboCount);
       // Level-up callback already sends the stronger haptic. Don't overwrite it
@@ -689,6 +697,7 @@ export default class FindGameMain {
         wx.removeStorageSync('gameMode');
         wx.removeStorageSync('triggered_eggs');
       } catch (error) {
+        // Storage can be unavailable. Still reset the current session.
       }
     }
 
@@ -737,9 +746,11 @@ export default class FindGameMain {
   startGame(count, level, gameMode = null) {
     this.ui.currentLevel = level;
     const mode = gameMode || this.ui.getGameMode();
+    this.vignetteIntensity = 0;
+    this.ui.setGameMode(mode);
     this.gameManager.initGame(count, level, mode);
     this.ui.setHintCount(this.gameManager.getHintCount());
-    this.ui.initGame();
+    this.ui.initGame(this.gameManager.memory);
   }
 
   startNextLevel(level) {
@@ -749,12 +760,7 @@ export default class FindGameMain {
   }
 
   resetGame() {
-    const count = this.gameManager.polygonCount;
-    const level = this.gameManager.currentLevel;
-    const mode = this.ui.getGameMode();
-    this.vignetteIntensity = 0;
-    this.gameManager.initGame(count, level, mode);
-    this.ui.initGame();
+    this.startGame(this.gameManager.polygonCount, this.gameManager.currentLevel);
   }
 
   backToMenu() {
@@ -762,7 +768,39 @@ export default class FindGameMain {
     this.ui.initMenu();
   }
 
+  finishMemoryRelay() {
+    const relay = this.gameManager.memory;
+    const result = this.scoreManager.recordScore('memory', relay.found, relay.elapsed);
+    if (relay.phase === 'won') this.soundManager.playComplete();
+    else this.soundManager.playFail();
+
+    this.ui.memoryResult = result;
+    this.ui.showModalDialog('memoryResult', '记忆接力', '', [
+      {
+        id: 'playAgain',
+        text: '再来一局',
+        action: () => {
+          this.ui.hideModalImmediate();
+          this.resetGame();
+        }
+      },
+      {
+        id: 'menu',
+        text: '返回首页',
+        action: () => {
+          this.ui.hideModalImmediate();
+          this.backToMenu();
+        }
+      }
+    ]);
+  }
+
   handleGameComplete(time) {
+    if (this.gameManager.memory) return this.finishMemoryRelay();
+    this.ui.roundStats = {
+      maxCombo: this.gameManager.getMaxCombo(),
+      errors: this.gameManager.getErrorCount()
+    };
     this.saveGameProgress(time);
 
     const level = this.gameManager.currentLevel;
@@ -841,6 +879,7 @@ export default class FindGameMain {
   }
 
   handleGameFailed() {
+    if (this.gameManager.memory) return this.finishMemoryRelay();
     this.soundManager.playFail();
     const progress = this.gameManager.getProgress();
     const time = this.gameManager.getCompletionTime();
@@ -1138,7 +1177,7 @@ export default class FindGameMain {
     
     try {
       const savedMode = wx.getStorageSync('gameMode');
-      if (savedMode && (savedMode === 'timed' || savedMode === 'untimed')) {
+      if (savedMode && (savedMode === 'timed' || savedMode === 'untimed' || savedMode === 'memory')) {
         return savedMode;
       }
     } catch (e) {
@@ -1223,16 +1262,18 @@ export default class FindGameMain {
   openScoreHistory() {
     this.ui.scoreHistoryData = {
       1: this.scoreManager.getTopScores(1),
-      2: this.scoreManager.getTopScores(2)
+      2: this.scoreManager.getTopScores(2),
+      memory: this.scoreManager.getTopScores('memory')
     };
     this.ui.showScoreHistory = true;
-    this.ui.scoreHistoryTab = 1;
+    this.ui.scoreHistoryTab = this.ui.gameMode === 'memory' ? 'memory' : 1;
     this.ui.scoreHistoryScrollOffset = 0;
     this.ui.scoreHistoryScrollVelocity = 0;
     this.ui.scoreHistoryIsTouching = false;
   }
 
   handleHighScore(level, newScore, previousBest) {
+    if (level === 'memory') return; // 接力纪录直接显示在结算面板内
     this.vibrationManager.vibrateCombo(2);
     this.soundManager.playUiClick();
     this.ui.showHighScoreCelebration(newScore, previousBest, level);

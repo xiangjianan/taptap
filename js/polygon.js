@@ -1,4 +1,4 @@
-import { COLORS, getColorScheme, BRUTALISM_STYLES } from './constants/colors.js';
+import { getColorScheme, MEMORY_COVER } from './constants/colors.js';
 import { prefersReducedMotion } from './visualTheme.js';
 
 // 缓存颜色方案，避免每帧重复计算
@@ -301,6 +301,28 @@ export default class Polygon {
     const b = Math.round(b1 + (b2 - b1) * factor);
     
     return `rgb(${r}, ${g}, ${b})`;
+  }
+
+  // 所有盖住的格子使用同一个闭眼图案，不泄露数字的颜色或位数。
+  renderCover(ctx) {
+    const { x, y } = this.getCenter();
+    ctx.save();
+    ctx.translate(x, y);
+    const scale = Math.min(1.2, Math.sqrt(this.getArea()) / 76);
+    ctx.scale(scale, scale);
+    ctx.strokeStyle = MEMORY_COVER.ink;
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-12, -4);
+    ctx.quadraticCurveTo(0, 8, 12, -4);
+    for (const side of [-1, 0, 1]) {
+      const base = 2 - 2.7 * Math.abs(side);
+      ctx.moveTo(side * 8, base);
+      ctx.lineTo(side * 11, base + 5);
+    }
+    ctx.stroke();
+    ctx.restore();
   }
 
   renderText(ctx) {

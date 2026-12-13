@@ -17,7 +17,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
   canvas = document.createElement('canvas');
   canvas.id = 'gameCanvas';
   document.body.appendChild(canvas);
-  GameGlobal.canvas = canvas;
+  if (typeof GameGlobal !== 'undefined') GameGlobal.canvas = canvas;
 }
 
 const windowInfo = (typeof wx !== 'undefined' && typeof wx.getWindowInfo === 'function') 
@@ -54,6 +54,19 @@ if (typeof wx !== 'undefined' && typeof wx.getWindowInfo === 'function') {
     left: parseInt(style.getPropertyValue('--sal') || '0'),
     right: parseInt(style.getPropertyValue('--sar') || '0')
   };
+}
+
+// 微信右上角胶囊在系统安全区内。把整行游戏控件和棋盘放到它下方。
+if (typeof wx !== 'undefined' && typeof wx.getMenuButtonBoundingClientRect === 'function') {
+  try {
+    const menu = wx.getMenuButtonBoundingClientRect();
+    if (menu && menu.bottom > 0 && menu.height > 0) {
+      safeArea.menuButton = menu;
+      safeArea.top = Math.max(safeArea.top, menu.bottom);
+    }
+  } catch (e) {
+    // Some runtimes only provide the system safe area.
+  }
 }
 
 if (typeof window !== 'undefined' && typeof window.devicePixelRatio !== 'undefined') {

@@ -3,7 +3,7 @@ const MAX_SCORES_PER_LEVEL = 10;
 
 export default class ScoreManager {
   constructor() {
-    this.scores = { 1: [], 2: [] };
+    this.scores = { 1: [], 2: [], memory: [] };
     this.onHighScore = null;
     this.loadScores();
   }
@@ -14,13 +14,13 @@ export default class ScoreManager {
 
   /**
    * Record a game score and check for new high score.
-   * @param {number} level - 1 or 2
+   * @param {1|2|'memory'} level - Classic level or the entire memory relay
    * @param {number} numbersFound - count of correctly tapped numbers
    * @param {number} timeSpent - seconds taken
    * @returns {{ isNewHighScore: boolean, previousBest: object|null, currentBest: object|null, rank: number }}
    */
   recordScore(level, numbersFound, timeSpent) {
-    if (level !== 1 && level !== 2) {
+    if (level !== 1 && level !== 2 && level !== 'memory') {
       return { isNewHighScore: false, previousBest: null, currentBest: null, rank: -1 };
     }
 
@@ -98,36 +98,37 @@ export default class ScoreManager {
   }
 
   saveScores() {
-    if (typeof wx !== 'undefined' && wx.setStorageSync) {
-      try {
-        wx.setStorageSync(STORAGE_KEY, JSON.stringify(this.scores));
-      } catch (e) {
-        // silent
-      }
+    try {
+      const data = JSON.stringify(this.scores);
+      if (typeof wx !== 'undefined') wx.setStorageSync(STORAGE_KEY, data);
+      else if (typeof window !== 'undefined') window.localStorage.setItem('find100.' + STORAGE_KEY, data);
+    } catch (e) {
+      // Storage may be disabled. Keep playing with the in-memory scores.
     }
   }
 
   loadScores() {
-    if (typeof wx !== 'undefined' && wx.getStorageSync) {
-      try {
-        const saved = wx.getStorageSync(STORAGE_KEY);
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          this.scores = {
-            1: Array.isArray(parsed[1]) ? parsed[1] : [],
-            2: Array.isArray(parsed[2]) ? parsed[2] : []
-          };
-          return;
-        }
-      } catch (e) {
-        // silent
+    try {
+      const saved = typeof wx !== 'undefined'
+        ? wx.getStorageSync(STORAGE_KEY)
+        : typeof window !== 'undefined' && window.localStorage.getItem('find100.' + STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        this.scores = {
+          1: Array.isArray(parsed[1]) ? parsed[1] : [],
+          2: Array.isArray(parsed[2]) ? parsed[2] : [],
+          memory: Array.isArray(parsed.memory) ? parsed.memory : []
+        };
+        return;
       }
+    } catch (e) {
+      // Missing or invalid local history.
     }
-    this.scores = { 1: [], 2: [] };
+    this.scores = { 1: [], 2: [], memory: [] };
   }
 
   reset() {
-    this.scores = { 1: [], 2: [] };
+    this.scores = { 1: [], 2: [], memory: [] };
     this.saveScores();
   }
 }

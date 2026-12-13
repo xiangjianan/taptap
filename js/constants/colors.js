@@ -95,3 +95,16 @@ export const BRUTALISM_STYLES = {
     body: '400'
   }
 };
+
+export const MEMORY_COVER = {
+  cell: '#F0EBFF',
+  edge: '#C9BAF7',
+  ink: '#7050BE',
+  clicked: COLOR_SCHEME.buttonSuccess
+};
+
+export const MEMORY_TARGET = {
+  cell: '#FFF1BF',
+  edge: '#EDC45F',
+  clicked: COLOR_SCHEME.buttonSuccess
+};

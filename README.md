@@ -9,39 +9,25 @@
 
 # Find Numbers Game (数一数噻)
 
-A number-finding puzzle game built on the WeChat Mini Game platform. Within a time limit, players must tap numbers scattered across randomly distributed polygons on the screen in order (1, 2, 3...).
+A WeChat Mini Game where you tap numbered polygons in order, starting with 1. Race the clock, play at your own pace, or try to remember where the numbers were.
 
 <div align="left"><img src="image/wechat.jpg" width="50%" alt="Scan QR code with WeChat to play"></div>
 
-## 🎮 Game Overview
+## 🎮 How to Play
 
-Find Numbers Game is a puzzle game that tests your reaction speed and number recognition. The game uses the Voronoi diagram algorithm to generate random polygon regions, each containing a number. Players must tap all the numbers in the correct order before the countdown ends.
+Choose a mode on the home screen and tap the orange button. Each game generates a fresh board. Listen for sounds on taps and level completion. WeChat saves your scores locally.
 
-### Game Features
+| Mode | Rules |
+| --- | --- |
+| Timed | Start with 10 seconds. By default, a correct tap adds 5 seconds and a mistake costs 5 seconds. Find 10 numbers in level 1 and 100 in level 2. |
+| Free play | Play the same levels without a countdown. The footer shows your next target. Check your best combo and mistakes after each level. |
+| Memory Relay | Study the board. Tap 1 to hide the other numbers, then tap 2, 3 and so on from memory. There are seven rounds, starting with four numbers and ending with ten. |
 
-- 🎨 **Random polygon generation**: unique game layouts generated with the Voronoi diagram algorithm
-- ⏱️ **Timed challenge**: 5 seconds initially; correct taps add time, wrong taps subtract time
-- 🎯 **Multiple levels**: levels of varying difficulty
-- 🔊 **Sound feedback**: multiple sounds for taps, errors, and completion
-- 💾 **Progress saving**: game progress is saved automatically
-- 📱 **Touch-optimized**: designed specifically for touchscreen mobile devices
+### Memory Relay
 
-## 📖 How to Play
-
-### Basic Rules
-
-1. Tap the "Start Game" button to enter the game
-2. Starting from number 1, tap the numbers on the screen in order
-3. Correct tap: earn a time bonus (+5 seconds)
-4. Wrong tap: lose time (−5 seconds)
-5. Tap all numbers before time runs out to clear the level
-
-### Levels
-
-| Level | Number count | Difficulty |
-| --- | ---- | -- |
-| Level 1 | 10   | Easy |
-| Level 2 | 100  | Hard |
+- Start with three hearts. A mistake costs one heart. If you have hearts left, the numbers reappear for 1.5 seconds and the next target is highlighted in yellow. Taps during this peek have no effect.
+- A perfect round restores one heart, up to three. Skills and hint items are disabled in this mode.
+- Find 49 numbers to finish the relay. Its own top ten ranks runs by numbers found, then by fastest time. Study time and peeks count toward your time. Pauses and transitions between rounds are excluded.
 
 ## 🛠️ Technical Architecture
 
@@ -59,15 +45,12 @@ find100wx/
 │   ├── soundManager.js     # sound manager
 │   ├── render.js           # rendering
 │   ├── polygon.js          # polygon class
-│   ├── polygonGenerator.js # polygon generator
-│   ├── voronoiGenerator.js # Voronoi diagram generator
+│   ├── bubbleGenerator.js  # weighted Voronoi board generator
+│   ├── memoryRelay.js      # relay rounds and hearts
 │   ├── audioGenerator.js   # audio generator
-│   └── test.js             # test file
-└── audio/                  # audio assets
-    ├── bgm.mp3             # background music
-    ├── click.wav           # tap sound effect
-    ├── click.wav        # completion sound effect
-    └── click.wav           # error sound effect
+│   └── scoreManager.js     # scores and personal records
+├── test/                   # automated tests
+└── audio/                  # sound effects
 ```
 
 ### Core Modules
@@ -103,20 +86,16 @@ The sound manager, supporting:
 - Volume control
 - Sound playback
 
-#### VoronoiGenerator
+#### BubbleGenerator
 
-The Voronoi diagram generator, responsible for:
-
-- Generating random seed points
-- Computing convex hulls
-- Generating polygon regions
+Generates the polygon boards for all three modes using weighted Voronoi diagrams and Lloyd relaxation.
 
 ### Tech Stack
 
 - **Platform**: WeChat Mini Game
 - **Language**: JavaScript (ES6+)
 - **Rendering**: Canvas 2D
-- **Algorithms**: Voronoi diagram, convex hull
+- **Algorithms**: weighted Voronoi diagrams and Lloyd relaxation
 - **Audio**: Web Audio API / WeChat audio API
 
 ## 🚀 Quick Start
@@ -136,7 +115,7 @@ The Voronoi diagram generator, responsible for:
 
 ```bash
 # Run tests if needed
-node js/test.js
+for file in test/*.test.*; do node "$file" || break; done
 ```
 
 ## ⚙️ Configuration
@@ -179,21 +158,14 @@ this.levelConfig = {
 Edit the time parameters in `js/gameManager.js`:
 
 ```javascript
-this.timeLeft = 5.0;      // initial time
-this.initialTime = 5.0;    // initial time
+this.timeLeft = 10.0;      // initial time
+this.initialTime = 10.0;    // initial time
 this.timeBonus = 5.0;     // time bonus/penalty
 ```
 
 ### Modify the color scheme
 
-Edit the `colors` array in `js/voronoiGenerator.js`:
-
-```javascript
-this.colors = [
-  '#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7',
-  // add more colors...
-];
-```
+Edit `COLOR_SCHEME` in `js/constants/colors.js`. Use `MEMORY_COVER` and `MEMORY_TARGET` for hidden cells and visible targets in Memory Relay.
 
 ## 📝 Roadmap
 

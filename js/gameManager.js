@@ -1,18 +1,20 @@
 import BubbleGenerator from './bubbleGenerator.js';
-import { SAFE_AREA } from './render';
-import ComboManager from './comboManager';
-import EggManager from './eggManager';
+import MemoryRelay, { RELAY_TOTAL } from './memoryRelay.js';
+import ComboManager from './comboManager.js';
+import EggManager from './eggManager.js';
 import TapEffects from './tapEffects.js';
+import { MEMORY_COVER, MEMORY_TARGET } from './constants/colors.js';
 
 export default class GameManager {
-  constructor(width, height) {
+  constructor(width, height, safeArea) {
     this.width = width;
     this.height = height;
-    this.generator = new BubbleGenerator(width, height, { safeArea: SAFE_AREA });
+    this.generator = new BubbleGenerator(width, height, { safeArea });
     this.comboManager = new ComboManager();
     this.eggManager = new EggManager();
     this.polygons = [];
     this.tapEffects = new TapEffects();
+    this.memory = null;
     this.currentNumber = 1;
     this.totalNumbers = 0;
     this.gameState = 'menu';
@@ -83,56 +85,76 @@ export default class GameManager {
     };
   }
 
+  loadBoard(count) {
+    this.polygons = this.generator.generatePolygons(count, 'normal');
+    this.currentNumber = 1;
+    this.totalNumbers = this.polygons.length;
+    this.tapEffects.reset();
+  }
+
+  clearRoundTimers() {
+    this.stopTimer();
+    clearTimeout(this.eagleEyeTimeoutId);
+    this.eagleEyeTimeoutId = null;
+    clearTimeout(this.completionTimeoutId);
+    this.completionTimeoutId = null;
+    this.comboManager.reset();
+  }
+
   initGame(count, level = 1, gameMode = 'timed') {
-    this.polygonCount = count;
+    this.clearRoundTimers();
+    this.memory = gameMode === 'memory' ? new MemoryRelay() : null;
+    this.polygonCount = this.memory ? this.memory.size : count;
     this.currentLevel = level;
     this.gameMode = gameMode;
     this.isPaused = false;
     this.pauseStartTime = 0;
-    this.polygons = this.generator.generatePolygons(count, 'normal');
-    this.currentNumber = 1;
-    // 以实际返回的格子数为准（生成器对极端 count 有容量钳制）
-    this.tapEffects.reset();
-    this.totalNumbers = this.polygons.length;
+    this.loadBoard(this.polygonCount);
     this.gameState = 'playing';
     this.startTime = Date.now();
     this.totalPausedDuration = 0;
-    this.timeLeft = this.initialTime + (this.skillManager ? this.skillManager.getInitialTimeBonus() : 0);
+    this.timeLeft = this.initialTime;
     this.clickCount = 0;
     this.errorCount = 0;
     this.hintCount = this.itemManager ? this.itemManager.getItemCount('hint') : 0;
     this.hintedPolygon = null;
     
-    this.comboManager.breakCombo();
+    this.eggManager.resetSequence();
+    if (this.memory) return;
 
-    // 鹰眼技能：游戏开始时为第一个数字启动3秒定时器
-    if (this.skillManager && this.skillManager.isUnlocked('eagle_eye')) {
-      const firstPolygon = this.polygons.find(p => p.number === 1);
-      if (firstPolygon) {
-        if (this.eagleEyeTimeoutId) {
-          clearTimeout(this.eagleEyeTimeoutId);
-          this.eagleEyeTimeoutId = null;
-        }
-        this.eagleEyeTimeoutId = setTimeout(() => {
-          firstPolygon.setEagleEyeHighlight(true);
-          this.eagleEyeTimeoutId = null;
-        }, 3000);
-      }
-    }
-
+    this.scheduleEagleEye();
     if (this.gameMode === 'timed') {
+      if (this.skillManager) this.timeLeft += this.skillManager.getInitialTimeBonus();
       this.startTimer();
     }
   }
 
+  scheduleEagleEye() {
+    if (!this.skillManager || !this.skillManager.isUnlocked('eagle_eye')) return;
+    clearTimeout(this.eagleEyeTimeoutId);
+    const target = this.polygons.find(p => p.number === this.currentNumber);
+    if (!target) return;
+    this.eagleEyeTimeoutId = setTimeout(() => {
+      target.setEagleEyeHighlight(true);
+      this.eagleEyeTimeoutId = null;
+    }, 3000);
+  }
+
   handleClick(x, y) {
     if (this.gameState !== 'playing' || this.isPaused) return;
+
+    if (this.memory && !this.memory.canTap) return;
 
     // Match the board's camera transform during impact shake.
     x -= this.tapEffects.offset.x;
     y -= this.tapEffects.offset.y;
     for (const polygon of this.polygons) {
       if (polygon.containsPoint({ x, y })) {
+        // 观察阶段可以放心看位置，只有点 1 才会开始这一轮。
+        if (this.memory?.phase === 'preview' && polygon.number !== 1) {
+          if (this.onNeutralTap) this.onNeutralTap();
+          return;
+        }
         if (polygon.isClicked) {
           this.tapEffects.emitContact({ x, y }, 'repeat');
           if (this.onNeutralTap) this.onNeutralTap();
@@ -144,6 +166,7 @@ export default class GameManager {
           this.handleWrongClick(polygon, { x, y });
         }
 
+        if (this.memory) return;
         const triggeredEgg = this.eggManager.checkClick(
           polygon.number,
           this.gameMode,
@@ -167,15 +190,7 @@ export default class GameManager {
   }
 
   handleCorrectClick(polygon, point = polygon.getCenter()) {
-    // 如果当前多边形有鹰眼高亮，立即取消并清除定时器
-    if (polygon.isEagleEyeHighlighted) {
-      polygon.setEagleEyeHighlight(false);
-      if (this.eagleEyeTimeoutId) {
-        clearTimeout(this.eagleEyeTimeoutId);
-        this.eagleEyeTimeoutId = null;
-      }
-    }
-
+    if (polygon.isEagleEyeHighlighted) polygon.setEagleEyeHighlight(false);
     polygon.isClicked = true;
     // The dt-driven success impulse owns the whole visual lifecycle.
     polygon.resetHighlight();
@@ -187,29 +202,15 @@ export default class GameManager {
     this.currentNumber++;
     this.clickCount++;
 
-    // 里程碑检测已移除
-
-    // 鹰眼技能：3秒后高亮下一个数字
-
-    // 鹰眼技能：3秒后高亮下一个数字
-    if (this.skillManager && this.skillManager.isUnlocked('eagle_eye') && this.currentNumber <= this.totalNumbers) {
-      const nextPolygon = this.polygons.find(p => p.number === this.currentNumber);
-      if (nextPolygon) {
-        // 清除之前的定时器
-        if (this.eagleEyeTimeoutId) {
-          clearTimeout(this.eagleEyeTimeoutId);
-          this.eagleEyeTimeoutId = null;
-        }
-
-        // 3秒后高亮下一个数字
-        this.eagleEyeTimeoutId = setTimeout(() => {
-          nextPolygon.setEagleEyeHighlight(true);
-          this.eagleEyeTimeoutId = null;
-        }, 3000);
-      }
+    const center = polygon.getCenter();
+    if (this.memory) {
+      polygon.playSuccess();
+      this.memory.correct(this.currentNumber > this.totalNumbers);
+      if (this.onCorrectClick) this.onCorrectClick(center);
+      return;
     }
 
-    const center = polygon.getCenter();
+    this.scheduleEagleEye();
     this._lastClickCenter = center;
 
     const comboLevel = this.comboManager.onCorrectClick();
@@ -248,7 +249,7 @@ export default class GameManager {
     }
 
     if (this.currentNumber > this.totalNumbers) {
-      setTimeout(() => {
+      this.completionTimeoutId = setTimeout(() => {
         this.handleGameComplete();
       }, 300);
     }
@@ -260,6 +261,11 @@ export default class GameManager {
     this.errorCount++;
     this.clickCount++;
     
+    if (this.memory) {
+      this.memory.miss();
+      if (this.onError) this.onError(polygon.getCenter());
+      return;
+    }
     this.comboManager.onWrongClick();
     
     let penalty = 0;
@@ -282,8 +288,7 @@ export default class GameManager {
     this.stopTimer();
     this.gameState = 'completed';
     this.endTime = Date.now();
-    const paused = this.totalPausedDuration + (this.isPaused ? this.endTime - this.pauseStartTime : 0);
-    const completionTime = (this.endTime - this.startTime - paused) / 1000;
+    const completionTime = this.getCompletionTime();
 
     if (this.onGameComplete) {
       this.onGameComplete(completionTime);
@@ -291,12 +296,14 @@ export default class GameManager {
   }
 
   hasNextLevel() {
-    return this.currentLevel < 2;
+    return !this.memory && this.currentLevel < 2;
   }
 
   reset() {
     this.tapEffects.reset();
-    this.stopTimer();
+    this.clearRoundTimers();
+    this.memory = null;
+    this.isPaused = false;
     this.polygons = [];
     this.currentNumber = 1;
     this.gameState = 'menu';
@@ -306,7 +313,6 @@ export default class GameManager {
     this.timeLeft = this.initialTime;
     this.clickCount = 0;
     this.errorCount = 0;
-    this.comboManager.reset();
     this.eggManager.resetSequence();
     this.hintCount = this.itemManager ? this.itemManager.getItemCount('hint') : 0;
     this.hintedPolygon = null;
@@ -358,17 +364,25 @@ export default class GameManager {
       polygon.update(deltaTime);
     }
     
+    if (this.memory && this.gameState === 'playing') {
+      const event = this.memory.update(deltaTime);
+      if (event === 'next') this.loadBoard(this.memory.size);
+      if (event === 'won') this.handleGameComplete();
+      if (event === 'lost') this.handleGameFailed();
+      return;
+    }
+
     // 注意：倒计时由 setInterval 在 updateTimer() 中管理
     // 不在此处重复扣减，避免双倍计时问题
     // 仅检查是否超时（用于处理边界情况）
     if (this.gameMode === 'timed' && this.gameState === 'playing' && !this.isPaused) {
       if (this.timeLeft <= 0 && this.gameState !== 'failed') {
-        this.handleTimeUp();
+        this.handleGameFailed();
       }
     }
   }
 
-  handleTimeUp() {
+  handleGameFailed() {
     this.stopTimer();
     this.gameState = 'failed';
     if (this.onGameFailed) {
@@ -377,20 +391,7 @@ export default class GameManager {
   }
 
   getBoardBounds() {
-    const safeArea = this.generator.safeArea;
-    const isMobile = this.width < 768;
-    const topSafeArea = Math.max(safeArea.top, isMobile ? 44 : 0);
-    const bottomSafeArea = Math.max(safeArea.bottom, isMobile ? 34 : 0);
-    const headerHeight = isMobile ? Math.max(100, topSafeArea + 56) : 130;
-    const footerHeight = isMobile ? Math.max(80, bottomSafeArea + 46) : 60;
-    const borderPadding = 12;
-    const clipX = borderPadding;
-    const clipY = headerHeight + borderPadding;
-    const clipW = this.width - borderPadding * 2;
-    const clipH = this.height - headerHeight - footerHeight - borderPadding * 2;
-    const clipRadius = 10;
-
-    return { x: clipX, y: clipY, width: clipW, height: clipH, radius: clipRadius };
+    return { ...this.generator.computeBounds(), radius: 10 };
   }
 
   render(ctx) {
@@ -416,18 +417,17 @@ export default class GameManager {
 
     ctx.save();
     ctx.translate(this.tapEffects.offset.x, this.tapEffects.offset.y);
-    // 先绘制所有多边形的形状（底层）
+    const covered = this.memory && (this.isPaused || this.memory.phase === 'recall');
+    // 观察和回看时标出起点或漏掉的数字。盖住时所有未点击格必须完全一致。
     for (const polygon of this.polygons) {
-      if (polygon.successTime <= 0) polygon.renderShape(ctx);
-    }
-    // Active rubber edges must remain visible over neighboring cell fills.
-    for (const polygon of this.polygons) {
-      if (polygon.successTime > 0) polygon.renderShape(ctx);
+      const target = this.memory && polygon.number === this.currentNumber;
+      polygon.renderShape(ctx, covered ? MEMORY_COVER : target ? MEMORY_TARGET : null);
     }
     this.tapEffects.render(ctx);
     // 再绘制所有文字（顶层），确保文字不被其他图形的线条遮挡
     for (const polygon of this.polygons) {
-      polygon.renderText(ctx);
+      if (covered && !polygon.isClicked) polygon.renderCover(ctx);
+      else polygon.renderText(ctx);
     }
     ctx.restore();
     this.tapEffects.renderAccents(ctx, { x: clipX, y: clipY, width: clipW, height: clipH });
@@ -436,6 +436,7 @@ export default class GameManager {
   }
 
   getCompletionTime() {
+    if (this.memory) return this.memory.elapsed;
     if (this.startTime === 0) return 0;
     const endTime = this.gameState === 'completed' ? this.endTime : Date.now();
     const paused = this.totalPausedDuration + (this.isPaused ? Date.now() - this.pauseStartTime : 0);
@@ -443,14 +444,13 @@ export default class GameManager {
   }
 
   getProgress() {
-    return this.currentNumber - 1;
+    return this.memory ? this.memory.found : this.currentNumber - 1;
   }
 
   checkMilestone() {
     if (!this.onMilestone || this.totalNumbers <= 10) return;
 
     const progress = this.currentNumber - 1;
-    const pct = progress / this.totalNumbers;
 
     const milestones = [
       { pct: 0.25, label: '25%', color: '#3B82F6' },
@@ -468,7 +468,7 @@ export default class GameManager {
   }
 
   getTotalProgress() {
-    return this.totalNumbers;
+    return this.memory ? RELAY_TOTAL : this.totalNumbers;
   }
 
   startTimer() {
@@ -498,13 +498,7 @@ export default class GameManager {
     this.timeLeft = Math.max(0, this.timeLeft - elapsed);
     
     if (this.timeLeft <= 0) {
-      this.timeLeft = 0;
-      this.stopTimer();
-      this.gameState = 'failed';
-      
-      if (this.onGameFailed) {
-        this.onGameFailed();
-      }
+      this.handleGameFailed();
     }
   }
 
@@ -565,14 +559,6 @@ export default class GameManager {
     return this.gameMode === 'timed';
   }
 
-  setItemManager(itemManager) {
-    this.itemManager = itemManager;
-  }
-
-  setCoinManager(coinManager) {
-    this.coinManager = coinManager;
-  }
-
   setRewardManager(rewardManager) {
     this.rewardManager = rewardManager;
   }
@@ -582,7 +568,7 @@ export default class GameManager {
   }
 
   useHint() {
-    if (this.gameState !== 'playing') return false;
+    if (this.memory || this.isPaused || this.gameState !== 'playing') return false;
     if (this.currentNumber > this.totalNumbers) return false;
 
     // 如果已有提示高亮的目标，不消耗提示次数
