@@ -72,28 +72,79 @@ export default class Polygon {
 
   getCenter() {
     if (this._center) return this._center;
-    
-    let x = 0, y = 0;
-    for (const vertex of this.vertices) {
-      x += vertex.x;
-      y += vertex.y;
+    // Area centroid keeps labels centered even when a corner has several short edges.
+    const v = this.vertices;
+    let x = 0, y = 0, area2 = 0;
+    for (let i = 0; i < v.length; i++) {
+      const a = v[i], b = v[(i + 1) % v.length];
+      const cross = a.x * b.y - b.x * a.y;
+      area2 += cross;
+      x += (a.x + b.x) * cross;
+      y += (a.y + b.y) * cross;
     }
-    this._center = { x: x / this.vertices.length, y: y / this.vertices.length };
+    this._area = Math.abs(area2) / 2;
+    this._center = area2 ? { x: x / (3 * area2), y: y / (3 * area2) } : v[0];
     return this._center;
   }
 
   getArea() {
-    if (this._area !== null) return this._area;
-    
-    let area = 0;
-    const n = this.vertices.length;
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      area += this.vertices[i].x * this.vertices[j].y;
-      area -= this.vertices[j].x * this.vertices[i].y;
-    }
-    this._area = Math.abs(area / 2);
+    if (this._area === null) this.getCenter();
     return this._area;
+  }
+
+  // Cache the visual inset only. The complete original polygon remains tappable.
+  getTile() {
+    if (this._tile) return this._tile;
+    const center = this.getCenter();
+    const side = Math.sqrt(this.getArea());
+    const compact = side < 75;
+    const inset = compact ? 1.45 : 2.8;
+    const radius = compact ? 5 : 13;
+    const points = this.vertices.map(p => {
+      const dx = center.x - p.x, dy = center.y - p.y;
+      const f = Math.min(0.2, inset / Math.max(1, Math.hypot(dx, dy)));
+      return { x: p.x + dx * f, y: p.y + dy * f };
+    });
+    const toward = (p, q) => {
+      const dx = q.x - p.x, dy = q.y - p.y;
+      const f = Math.min(0.46, radius / Math.max(1, Math.hypot(dx, dy)));
+      return { x: p.x + dx * f, y: p.y + dy * f };
+    };
+    const digits = String(this.number).length;
+    let fit = Math.min(48, Math.max(12, side * (digits === 1 ? 0.49 : 0.42)));
+    let narrowFit = 12;
+    const corners = points.map((p, i) => {
+      const next = points[(i + 1) % points.length];
+      const prev = points[(i + points.length - 1) % points.length];
+      // Project the label's half-width and half-height onto the normal of each edge.
+      const dx = next.x - p.x, dy = next.y - p.y;
+      const halfWidth = Math.abs(dy) * digits;
+      const halfHeight = Math.abs(dx) * 0.4;
+      const span = halfWidth * 0.305 + halfHeight;
+      const gap = Math.abs((center.x - p.x) * dy - (center.y - p.y) * dx);
+      if (span > 0) {
+        fit = Math.min(fit, gap / span);
+        narrowFit = Math.min(narrowFit, gap / (halfWidth * 0.218 + halfHeight));
+      }
+      return { a: toward(p, prev), p, b: toward(p, next) };
+    });
+    // On tiny slanted cells condense the digits before reducing their height.
+    const font = Math.max(10, Math.floor(Math.max(fit, narrowFit)));
+    let maxWidth = font * digits * (fit < font ? 0.436 : 0.61);
+    if (digits >= 3 && narrowFit < 10) maxWidth = 9;
+    this._tile = { corners, compact, font, maxWidth };
+    return this._tile;
+  }
+
+  traceTile(ctx) {
+    const { corners } = this.getTile();
+    ctx.beginPath();
+    ctx.moveTo(corners[0].a.x, corners[0].a.y);
+    for (const { a, p, b } of corners) {
+      ctx.lineTo(a.x, a.y);
+      ctx.quadraticCurveTo(p.x, p.y, b.x, b.y);
+    }
+    ctx.closePath();
   }
 
   containsPoint(point) {
@@ -230,19 +281,28 @@ export default class Polygon {
     ctx.scale(scale, scale);
     ctx.translate(-center.x, -center.y);
 
-    if (this.isHinted) {
+    if (!appearance && this.isHinted) {
       ctx.shadowColor = scheme.accent;
       ctx.shadowBlur = 25 * this.hintGlowIntensity;
-    } else if (this.isEagleEyeHighlighted) {
+    } else if (!appearance && this.isEagleEyeHighlighted) {
       ctx.shadowColor = scheme.accent;
       ctx.shadowBlur = 25 * this.eagleEyeGlowIntensity;
     }
 
-    this.traceShape(ctx);
+    const { compact } = this.getTile();
+    const index = (this.number - 1) % scheme.numberColors.length;
+    const edge = this.isClicked ? '#069572' : appearance ? appearance.edge : scheme.numberEdges[index];
+    this.traceTile(ctx);
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = compact ? 2.2 : 4;
+    ctx.stroke();
 
     let fillColor;
     if (this.isClicked) {
       fillColor = appearance ? appearance.clicked : stateColors.clicked;
+    } else if (appearance) {
+      fillColor = appearance.cell;
     } else if (this.isEagleEyeHighlighted) {
       fillColor = this.interpolateColor(scheme.accent, '#6EE7B7', this.eagleEyeGlowIntensity);
     } else if (this.isHinted) {
@@ -251,7 +311,7 @@ export default class Polygon {
     } else if (this.isHighlighted) {
       fillColor = stateColors.highlighted;
     } else {
-      fillColor = appearance ? appearance.cell : scheme.cardBg;
+      fillColor = scheme.numberFaces[index];
     }
     
     ctx.fillStyle = fillColor;
@@ -265,17 +325,15 @@ export default class Polygon {
     ctx.shadowBlur = 0;
     ctx.shadowColor = 'rgba(0, 0, 0, 0)';
 
-    ctx.strokeStyle = appearance ? appearance.edge : scheme.borderSubtle;
-    ctx.lineWidth = (this.isHinted || this.isEagleEyeHighlighted) ? 4 : 1.5;
-    ctx.lineCap = 'square';
-    ctx.lineJoin = 'miter';
+    ctx.strokeStyle = this.isClicked ? '#FFFFFF42' : '#FFFFFFC7';
+    ctx.lineWidth = compact ? 0.9 : 2;
     ctx.stroke();
 
-    if (this.isHinted) {
+    if (!appearance && this.isHinted) {
       ctx.strokeStyle = `rgba(16, 185, 129, ${0.5 + this.hintGlowIntensity * 0.5})`;
       ctx.lineWidth = 3;
       ctx.stroke();
-    } else if (this.isEagleEyeHighlighted) {
+    } else if (!appearance && this.isEagleEyeHighlighted) {
       ctx.strokeStyle = `rgba(16, 185, 129, ${0.5 + this.eagleEyeGlowIntensity * 0.5})`;
       ctx.lineWidth = 3;
       ctx.stroke();
@@ -308,66 +366,44 @@ export default class Polygon {
     const { x, y } = this.getCenter();
     ctx.save();
     ctx.translate(x, y);
-    const scale = Math.min(1.2, Math.sqrt(this.getArea()) / 76);
+    const scale = Math.min(1.35, Math.sqrt(this.getArea()) / 92);
     ctx.scale(scale, scale);
     ctx.strokeStyle = MEMORY_COVER.ink;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 3;
     ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-12, -4);
-    ctx.quadraticCurveTo(0, 8, 12, -4);
-    for (const side of [-1, 0, 1]) {
-      const base = 2 - 2.7 * Math.abs(side);
-      ctx.moveTo(side * 8, base);
-      ctx.lineTo(side * 11, base + 5);
+    for (const side of [-1, 1]) {
+      const cx = 11 * side;
+      ctx.beginPath();
+      ctx.moveTo(cx - 6, -3);
+      ctx.quadraticCurveTo(cx, 4, cx + 6, -3);
+      ctx.stroke();
+      ctx.fillStyle = '#EEACD4';
+      ctx.beginPath();
+      ctx.arc(cx + side * 7, 5, 3.2, 0, Math.PI * 2);
+      ctx.fill();
     }
+    ctx.beginPath();
+    ctx.moveTo(-2, 4);
+    ctx.quadraticCurveTo(0, 7, 2, 4);
+    ctx.lineWidth = 2;
     ctx.stroke();
     ctx.restore();
   }
 
-  renderText(ctx) {
-    const scheme = getCachedScheme();
-    const stateColors = cachedStateColors;
-    
-    const center = this.getCenter();
-    const transformX = center.x + this.shakeOffset.x;
-    const transformY = center.y + this.shakeOffset.y;
-    
-    // 保存变换，避免弹性缩放累积到后续数字
+  renderText(ctx, dense = false) {
+    const { x, y } = this.getCenter();
+    const tile = this.getTile();
+    const font = dense ? Math.min(tile.font, 22) : tile.font;
     ctx.save();
-    ctx.translate(transformX, transformY);
-    const scale = this.reducedMotion ? 1 : this.scale;
-    ctx.scale(scale, scale);
-    ctx.translate(-center.x, -center.y);
-
-    const baseFontSize = Math.max(16, Math.min(28, Math.sqrt(this.getArea()) / 3.2));
-    const digitCount = this.number.toString().length;
-    const digitMultiplier = digitCount === 1 ? 1.0 : digitCount === 2 ? 0.8 : 0.65;
-    const fontSize = baseFontSize * digitMultiplier;
-    ctx.font = `bold ${fontSize}px Arial, sans-serif`;
-    
+    ctx.translate(x + this.shakeOffset.x, y + this.shakeOffset.y);
+    if (!this.reducedMotion && this.scale !== 1) ctx.scale(this.scale, this.scale);
+    ctx.font = '800 ' + font + 'px "Arial Rounded MT Bold", Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    
-    const text = this.number.toString();
-    
-    if (!this.isClicked) {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-      const shadowOffset = 1;
-      ctx.fillText(text, center.x - shadowOffset, center.y - shadowOffset);
-      ctx.fillText(text, center.x + shadowOffset, center.y - shadowOffset);
-      ctx.fillText(text, center.x - shadowOffset, center.y + shadowOffset);
-      ctx.fillText(text, center.x + shadowOffset, center.y + shadowOffset);
-    }
-    
-    if (this.isClicked) {
-      ctx.fillStyle = stateColors.textClicked;
-    } else {
-      const colorIndex = (this.number - 1) % scheme.numberColors.length;
-      ctx.fillStyle = scheme.numberColors[colorIndex];
-    }
-    ctx.fillText(text, center.x, center.y);
-
+    const colors = getCachedScheme().numberColors;
+    ctx.fillStyle = this.isClicked ? cachedStateColors.textClicked : colors[(this.number - 1) % colors.length];
+    if (!this.isClicked && (this.isHinted || this.isEagleEyeHighlighted)) ctx.fillStyle = '#0A4038';
+    ctx.fillText(String(this.number), 0, 0.04 * font, tile.maxWidth);
     ctx.restore();
   }
 

@@ -26,10 +26,10 @@ export const COLOR_SCHEME = {
   buttonSecondary: '#FB923C',
   buttonSuccess: '#10B981',
   buttonDanger: '#EF4444',
-  numberColors: [
-    '#3B82F6', '#EF4444', '#10B981', '#FBBF24', '#8B5CF6',
-    '#F97316', '#3B82F6', '#EF4444', '#10B981', '#8B5CF6'
-  ],
+  // Covered cards never use these number-dependent colors.
+  numberColors: ['#205CC2', '#C33053', '#08795F', '#A45A09', '#7042C9', '#BB471D'],
+  numberFaces: ['#E5F3FF', '#FFE8EF', '#DCFAF0', '#FFF4CD', '#EFE9FF', '#FFEBDC'],
+  numberEdges: ['#A1C6F0', '#F4B3C5', '#97D8C3', '#E8CD89', '#C7B6F1', '#F3BF9F'],
   polygonColors: [
     'rgba(59, 130, 246, 0.06)', 'rgba(251, 191, 36, 0.06)',
     'rgba(20, 184, 166, 0.06)', 'rgba(239, 68, 68, 0.06)',

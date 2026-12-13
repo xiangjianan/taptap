@@ -417,7 +417,7 @@ export default class GameManager {
 
     ctx.save();
     ctx.translate(this.tapEffects.offset.x, this.tapEffects.offset.y);
-    const covered = this.memory && (this.isPaused || this.memory.phase === 'recall');
+    const covered = this.isPaused || this.memory?.phase === 'recall';
     // 观察和回看时标出起点或漏掉的数字。盖住时所有未点击格必须完全一致。
     for (const polygon of this.polygons) {
       const target = this.memory && polygon.number === this.currentNumber;
@@ -427,7 +427,7 @@ export default class GameManager {
     // 再绘制所有文字（顶层），确保文字不被其他图形的线条遮挡
     for (const polygon of this.polygons) {
       if (covered && !polygon.isClicked) polygon.renderCover(ctx);
-      else polygon.renderText(ctx);
+      else polygon.renderText(ctx, this.totalNumbers > 30);
     }
     ctx.restore();
     this.tapEffects.renderAccents(ctx, { x: clipX, y: clipY, width: clipW, height: clipH });
@@ -506,6 +506,7 @@ export default class GameManager {
     if (this.gameState !== 'playing' || this.isPaused) return false;
     this.isPaused = true;
     this.pauseStartTime = Date.now();
+    this.comboManager.pause();
     if (this.gameMode === 'timed') {
       this.stopTimer();
     }
@@ -516,6 +517,7 @@ export default class GameManager {
     if (!this.isPaused) return false;
     this.isPaused = false;
     this.totalPausedDuration += Date.now() - this.pauseStartTime;
+    this.comboManager.resume();
     if (this.gameMode === 'timed') {
       this.timerLastUpdate = Date.now();
       this.startTimer();

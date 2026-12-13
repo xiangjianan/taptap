@@ -39,7 +39,7 @@ export default class BubbleGenerator {
     this.colors = COLORS.POLYGON_COLORS;
   }
 
-  generatePolygons(count, difficulty = 'normal', seed) { // difficulty 签名与旧生成器对齐，暂不使用
+  generatePolygons(count, _difficulty = 'normal', seed) { // difficulty 签名与旧生成器对齐，暂不使用
     const bounds = this.computeBounds();
     const rng = mulberry32(seed === undefined ? (Math.random() * 0xFFFFFFFF) >>> 0 : seed >>> 0);
 
@@ -314,8 +314,18 @@ export default class BubbleGenerator {
     if (cells.length !== count) return false;
     for (const cell of cells) {
       if (cell.length < 3) return false;
-      if (this.polygonCentroid(cell).area < MIN_CELL_AREA) return false;
-      if (minBBoxSide(cell) < MIN_CELL_WIDTH) return false;
+      const center = this.polygonCentroid(cell);
+      if (center.area < MIN_CELL_AREA || minBBoxSide(cell) < MIN_CELL_WIDTH) return false;
+      // A diagonal sliver can have a large bounding box but no room for two digits.
+      // Reuse the existing softening retry if a centered 9 × 8 label crosses an edge.
+      if (count > 30) {
+        for (let i = 0; i < cell.length; i++) {
+          const a = cell[i], b = cell[(i + 1) % cell.length];
+          const dx = b.x - a.x, dy = b.y - a.y;
+          const gap = Math.abs((center.x - a.x) * dy - (center.y - a.y) * dx);
+          if (gap < 4.5 * Math.abs(dy) + 4 * Math.abs(dx)) return false;
+        }
+      }
     }
     return true;
   }

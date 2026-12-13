@@ -1,4 +1,5 @@
 import { SCREEN_WIDTH, SCREEN_HEIGHT, getContext, getCanvas, SAFE_AREA } from './render';
+import { pill } from './candyArt';
 import GameManager from './gameManager';
 import UI from './ui';
 import SoundManager from './soundManager';
@@ -14,7 +15,6 @@ import RewardManager from './rewardManager';
 import ShareManager from './shareManager';
 import ScoreManager from './scoreManager';
 import { CacheManager } from './cacheManager';
-import { getColorScheme } from './constants/colors';
 
 // 性能监控工具 - 兼容微信小程序环境
 class PerformanceMonitor {
@@ -130,7 +130,6 @@ export default class FindGameMain {
     this.achievementManager.setSoundManager(this.soundManager);
     this.eggManager.setCoinManager(this.coinManager);
     this.eggManager.setAchievementManager(this.achievementManager);
-    this.ui.setSoundManager(this.soundManager);
 
     this.loadGameProgress();
 
@@ -154,7 +153,9 @@ export default class FindGameMain {
     if (typeof wx !== 'undefined') {
       wx.onHide(() => {
         if (this.gameManager.gameState === 'playing') {
+          this.ui.cancelHomePress();
           this.gameManager.pauseTimer();
+          this.ui.isPaused = true;
           this.saveGameState();
         }
       });
@@ -214,7 +215,7 @@ export default class FindGameMain {
     this.ui.showModalDialog(
       'resume',
       '游戏暂停',
-      '是否继续上次的游戏？',
+      '休息一下，准备好就继续吧',
       [
         {
           id: 'resume',
@@ -222,6 +223,7 @@ export default class FindGameMain {
           action: () => {
             this.ui.hideModalImmediate();
             this.gameManager.resumeTimer();
+            this.ui.isPaused = false;
           }
         },
         {
@@ -243,192 +245,77 @@ export default class FindGameMain {
     let lastTouchEnd = -Infinity;
     let suppressHomeClick = false;
 
-    const isScrollable = () => this.ui.showSkills || this.ui.showShop || this.ui.showAchievements || this.ui.showScoreHistory;
-
-    const handleTouchStart = (res) => {
-      try {
-        if (!res.touches || res.touches.length === 0) return;
-
-        const touch = res.touches[0];
-        const x = touch.clientX;
-        const y = touch.clientY;
-
-        touchStartPos = { x, y };
-        touchMoved = false;
-
-        this.ui.updateMousePosition(x, y);
-
-        if (this.ui.showSkills) {
-          this.ui.handleSkillsTouchStart(y);
-        } else if (this.ui.showShop) {
-          this.ui.handleShopTouchStart(y);
-        } else if (this.ui.showScoreHistory) {
-          this.ui.handleScoreHistoryTouchStart(y);
-        } else {
-          this.ui.handleTouchStart(y);
-          if (!this.ui.beginHomePress(x, y)) this.handleInput(x, y);
-        }
-      } catch (error) {
-        // 静默处理错误
-      }
+    const wechat = typeof wx !== 'undefined' && typeof wx.onTouchStart === 'function';
+    const point = (event, touch) => {
+      if (wechat) return { x: touch.clientX, y: touch.clientY };
+      event.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      return { x: touch.clientX - rect.left, y: touch.clientY - rect.top };
     };
 
-    const handleTouchMove = (res) => {
-      try {
-        if (!res.touches || res.touches.length === 0) return;
-
-        const touch = res.touches[0];
-        const x = touch.clientX;
-        const y = touch.clientY;
-
-        if (touchStartPos) {
-          const dx = x - touchStartPos.x;
-          const dy = y - touchStartPos.y;
-          if (Math.sqrt(dx * dx + dy * dy) > 10) {
-            touchMoved = true;
-          }
-        }
-
-        this.ui.updateMousePosition(x, y);
-
-        if (this.ui.showSkills) {
-          this.ui.handleSkillsTouchMove(y);
-        } else if (this.ui.showShop) {
-          this.ui.handleShopTouchMove(y);
-        } else if (this.ui.showScoreHistory) {
-          this.ui.handleScoreHistoryTouchMove(y);
-        } else {
-          this.ui.handleTouchMove(y);
-        }
-      } catch (error) {
-        // 静默处理错误
-      }
+    const finishScroll = () => {
+      this.ui.handleSkillsTouchEnd();
+      this.ui.handleShopTouchEnd();
+      this.ui.handleScoreHistoryTouchEnd();
+      this.ui.handleTouchEnd();
+      touchStartPos = null;
+    };
+    const cancelTouch = () => {
+      this.ui.cancelHomePress();
+      finishScroll();
     };
 
-    const handleTouchEnd = (res) => {
-      try {
-        lastTouchEnd = Date.now();
-        const release = res.changedTouches?.[0];
-        if (this.ui.homePress) this.ui.releaseHomePress(release ? release.clientX : this.ui.mouseX, release ? release.clientY : this.ui.mouseY);
-        // 滚动面板场景：touchend 时判断是否为点击
-        else if (isScrollable() && touchStartPos && !touchMoved) {
-          this.handleInput(touchStartPos.x, touchStartPos.y);
-        }
-        touchStartPos = null;
-
-        if (this.ui.showSkills) {
-          this.ui.handleSkillsTouchEnd();
-        } else if (this.ui.showShop) {
-          this.ui.handleShopTouchEnd();
-        } else if (this.ui.showScoreHistory) {
-          this.ui.handleScoreHistoryTouchEnd();
-        } else {
-          this.ui.handleTouchEnd();
-        }
-      } catch (error) {
-        // 静默处理错误
+    const handleTouchStart = event => {
+      if (!event.touches?.length) return;
+      if (event.touches.length > 1) return cancelTouch();
+      const { x, y } = point(event, event.touches[0]);
+      touchStartPos = { x, y };
+      touchMoved = false;
+      this.ui.updateMousePosition(x, y);
+      if (!this.ui.showModal) {
+        if (this.ui.showSkills) this.ui.handleSkillsTouchStart(y);
+        else if (this.ui.showShop) this.ui.handleShopTouchStart(y);
+        else if (this.ui.showScoreHistory) this.ui.handleScoreHistoryTouchStart(y);
+        else this.ui.handleTouchStart(y);
       }
+      if (!this.ui.beginHomePress(x, y) && !this.ui.showShop) this.handleInput(x, y);
     };
-    
-    if (typeof wx !== 'undefined' && typeof wx.onTouchStart === 'function') {
+
+    const handleTouchMove = event => {
+      if (!touchStartPos || !event.touches?.length) return;
+      const { x, y } = point(event, event.touches[0]);
+      if (Math.hypot(x - touchStartPos.x, y - touchStartPos.y) > 10) touchMoved = true;
+      this.ui.updateMousePosition(x, y);
+      if (this.ui.showModal) return;
+      if (this.ui.showSkills) this.ui.handleSkillsTouchMove(y);
+      else if (this.ui.showShop) this.ui.handleShopTouchMove(y);
+      else if (this.ui.showScoreHistory) this.ui.handleScoreHistoryTouchMove(y);
+      else this.ui.handleTouchMove(y);
+    };
+
+    const handleTouchEnd = event => {
+      lastTouchEnd = Date.now();
+      if (!touchStartPos) return;
+      const release = event.changedTouches?.[0];
+      const { x, y } = release ? point(event, release) : { x: this.ui.mouseX, y: this.ui.mouseY };
+      if (this.ui.homePress) {
+        if (touchMoved && this.ui.homePress.source === 'panel') this.ui.cancelHomePress();
+        else this.ui.releaseHomePress(x, y);
+      } else if (this.ui.showShop && !touchMoved) {
+        this.handleInput(x, y);
+      }
+      finishScroll();
+    };
+
+    if (wechat) {
       wx.onTouchStart(handleTouchStart);
       wx.onTouchMove(handleTouchMove);
       wx.onTouchEnd(handleTouchEnd);
-      if (typeof wx.onTouchCancel === 'function') wx.onTouchCancel(() => { this.ui.cancelHomePress(); touchStartPos = null; });
+      if (typeof wx.onTouchCancel === 'function') wx.onTouchCancel(cancelTouch);
     } else {
       if (!canvas || typeof canvas.addEventListener !== 'function') return;
-      
-      const handleTouch = (e) => {
-        try {
-          e.preventDefault();
-          e.stopPropagation();
-
-          if (!e.touches || e.touches.length === 0) return;
-
-          const touch = e.touches[0];
-          const rect = canvas.getBoundingClientRect();
-          const x = touch.clientX - rect.left;
-          const y = touch.clientY - rect.top;
-
-          touchStartPos = { x, y };
-          touchMoved = false;
-
-          this.ui.updateMousePosition(x, y);
-
-          if (this.ui.showSkills) {
-            this.ui.handleSkillsTouchStart(y);
-          } else if (this.ui.showShop) {
-            this.ui.handleShopTouchStart(y);
-          } else if (this.ui.showScoreHistory) {
-            this.ui.handleScoreHistoryTouchStart(y);
-          } else {
-            this.ui.handleTouchStart(y);
-            if (!this.ui.beginHomePress(x, y)) this.handleInput(x, y);
-          }
-        } catch (error) {
-          // 静默处理错误
-        }
-      };
-
-      const handleTouchMoveEvent = (e) => {
-        try {
-          e.preventDefault();
-          e.stopPropagation();
-          if (e.touches && e.touches.length > 0) {
-            const touch = e.touches[0];
-            const rect = canvas.getBoundingClientRect();
-            const x = touch.clientX - rect.left;
-            const y = touch.clientY - rect.top;
-
-            if (touchStartPos) {
-              const dx = x - touchStartPos.x;
-              const dy = y - touchStartPos.y;
-              if (Math.sqrt(dx * dx + dy * dy) > 10) {
-                touchMoved = true;
-              }
-            }
-
-            this.ui.updateMousePosition(x, y);
-
-            if (this.ui.showSkills) {
-              this.ui.handleSkillsTouchMove(y);
-            } else if (this.ui.showScoreHistory) {
-              this.ui.handleScoreHistoryTouchMove(y);
-            } else {
-              this.ui.handleTouchMove(y);
-            }
-          }
-        } catch (error) {
-          // 静默处理错误
-        }
-      };
-
-      const handleTouchEndEvent = (e) => {
-        try {
-          e.preventDefault();
-          lastTouchEnd = Date.now();
-          const release = e.changedTouches?.[0];
-          const rect = canvas.getBoundingClientRect();
-          if (this.ui.homePress) this.ui.releaseHomePress(release ? release.clientX - rect.left : this.ui.mouseX, release ? release.clientY - rect.top : this.ui.mouseY);
-          // 滚动面板场景：touchend 时判断是否为点击
-          else if (isScrollable() && touchStartPos && !touchMoved) {
-            this.handleInput(touchStartPos.x, touchStartPos.y);
-          }
-          touchStartPos = null;
-
-          if (this.ui.showSkills) {
-            this.ui.handleSkillsTouchEnd();
-          } else if (this.ui.showScoreHistory) {
-            this.ui.handleScoreHistoryTouchEnd();
-          } else {
-            this.ui.handleTouchEnd();
-          }
-        } catch (error) {
-          // 静默处理错误
-        }
-      };
-      
       const handleMouse = (e) => {
+        if (e.sourceCapabilities?.firesTouchEvents) return;
         try {
           const rect = canvas.getBoundingClientRect();
           const x = e.clientX - rect.left;
@@ -469,10 +356,10 @@ export default class FindGameMain {
         }
       };
       
-      canvas.addEventListener('touchstart', handleTouch, { passive: false });
-      canvas.addEventListener('touchmove', handleTouchMoveEvent, { passive: false });
-      canvas.addEventListener('touchend', handleTouchEndEvent, { passive: false });
-      canvas.addEventListener('touchcancel', () => { this.ui.cancelHomePress(); touchStartPos = null; });
+      canvas.addEventListener('touchstart', handleTouchStart, { passive: false });
+      canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
+      canvas.addEventListener('touchend', handleTouchEnd, { passive: false });
+      canvas.addEventListener('touchcancel', cancelTouch);
       canvas.addEventListener('mousedown', handleMouse);
       window.addEventListener('mouseup', handleMouse);
       window.addEventListener('blur', () => this.ui.cancelHomePress());
@@ -535,8 +422,11 @@ export default class FindGameMain {
     };
     
     this.ui.onTogglePause = () => {
-      const paused = this.gameManager.togglePause();
-      this.ui.isPaused = paused;
+      if (this.gameManager.currentNumber > this.gameManager.totalNumbers || this.gameManager.memory?.phase === 'lost') return;
+      if (this.gameManager.pauseTimer()) {
+        this.ui.isPaused = true;
+        this.showResumeDialog();
+      }
     };
 
     this.ui.onRefreshGame = () => {
@@ -547,11 +437,11 @@ export default class FindGameMain {
       this.shareManager.shareAppMessage();
     };
 
-    this.coinManager.onCoinChanged = (coins, amount, type) => {
+    this.coinManager.onCoinChanged = coins => {
       this.ui.setCoins(coins);
     };
     
-    this.itemManager.onItemChanged = (itemId, count, type) => {
+    this.itemManager.onItemChanged = (itemId, count) => {
       if (itemId === 'hint' && this.gameManager) {
         this.gameManager.hintCount = count;
         this.ui.setHintCount(count);
@@ -674,8 +564,8 @@ export default class FindGameMain {
       this.openScoreHistory();
     };
 
-    this.scoreManager.onHighScore = (level, newScore, previousBest) => {
-      this.handleHighScore(level, newScore, previousBest);
+    this.scoreManager.onHighScore = level => {
+      if (level !== 'memory') this.vibrationManager.vibrateCombo(2);
     };
 
     this.gameManager.onHintUsed = (count) => {
@@ -795,12 +685,19 @@ export default class FindGameMain {
     ]);
   }
 
-  handleGameComplete(time) {
-    if (this.gameManager.memory) return this.finishMemoryRelay();
-    this.ui.roundStats = {
+  getRoundStats(time, result) {
+    return {
+      time, result,
+      found: this.gameManager.getProgress(),
+      total: this.gameManager.getTotalProgress(),
       maxCombo: this.gameManager.getMaxCombo(),
       errors: this.gameManager.getErrorCount()
     };
+  }
+
+  handleGameComplete(time) {
+    if (this.gameManager.memory) return this.finishMemoryRelay();
+    this.soundManager.playComplete();
     this.saveGameProgress(time);
 
     const level = this.gameManager.currentLevel;
@@ -835,9 +732,8 @@ export default class FindGameMain {
     // 清除 pendingNotifications，避免后续重复提示
     this.achievementManager.getPendingNotifications();
 
-    const message = `找到: ${numbersFound}\n完成时间: ${time.toFixed(1)}秒` +
-      (scoreResult.isNewHighScore ? '\n🎉 新纪录！' : '');
-    
+    this.ui.roundStats = this.getRoundStats(time, scoreResult);
+
     const buttons = [
       {
         id: 'playAgain',
@@ -873,7 +769,7 @@ export default class FindGameMain {
     this.ui.showModalDialog(
       'gameComplete',
       '恭喜通关！',
-      message,
+      '',
       buttons
     );
   }
@@ -892,13 +788,11 @@ export default class FindGameMain {
       total: this.gameManager.getTotalProgress()
     });
 
-    const failMessage = `找到: ${progress}\n完成进度: ${progress}/${this.gameManager.getTotalProgress()}\n用时: ${time.toFixed(1)}秒` +
-      (scoreResult.isNewHighScore ? '\n🎉 新纪录！' : '');
-    
+    this.ui.roundStats = this.getRoundStats(time, scoreResult);
     this.ui.showModalDialog(
       'gameFailed',
       '再接再厉！',
-      failMessage,
+      '',
       [
         {
           id: 'tryAgain',
@@ -1052,52 +946,20 @@ export default class FindGameMain {
   }
 
   renderGameAreaBorder(ctx) {
-    if (this.gameManager.gameState !== 'playing' && 
-        this.gameManager.gameState !== 'completed' && 
-        this.gameManager.gameState !== 'failed') {
-      return;
-    }
-
-    const bounds = this.gameManager.getBoardBounds();
-    const borderX = bounds.x - 3;
-    const borderY = bounds.y - 3;
-    const borderWidth = bounds.width + 6;
-    const borderHeight = bounds.height + 6;
-    const borderRadius = bounds.radius + 3;
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    this.drawRoundedRect(ctx, borderX, borderY, borderWidth, borderHeight, borderRadius);
-    ctx.stroke();
-
-    ctx.strokeStyle = getColorScheme().borderSubtle;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    this.drawRoundedRect(ctx, borderX + 4, borderY + 4, borderWidth - 8, borderHeight - 8, 14);
-    ctx.stroke();
-  }
-
-  drawRoundedRect(ctx, x, y, width, height, radius) {
-    ctx.moveTo(x + radius, y);
-    ctx.lineTo(x + width - radius, y);
-    ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
-    ctx.lineTo(x + width, y + height - radius);
-    ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
-    ctx.lineTo(x + radius, y + height);
-    ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
-    ctx.lineTo(x, y + radius);
-    ctx.quadraticCurveTo(x, y, x + radius, y);
-    ctx.closePath();
+    const { x, y, width, height, radius } = this.gameManager.getBoardBounds();
+    pill(ctx, x - 5, y - 2, width + 10, height + 10, radius + 5, '#DEB990');
+    pill(ctx, x - 5, y - 5, width + 10, height + 10, radius + 5, '#FFFEF9', '#EFCCAC', 1.5);
   }
 
   render(deltaTime = 0.016) {
     this.renderGameBackground(ctx);
 
     if (this.gameManager.gameState === 'playing' || this.gameManager.gameState === 'completed' || this.gameManager.gameState === 'failed') {
-      this.gameManager.render(ctx);
       this.renderGameAreaBorder(ctx);
+      this.gameManager.render(ctx);
     }
 
+    this.ui.comboData.remaining = this.gameManager.comboManager.getRemainingRatio();
     this.ui.render(
       ctx,
       this.gameManager.gameState,
@@ -1155,8 +1017,7 @@ export default class FindGameMain {
     if (typeof wx === 'undefined' || !wx.getStorageSync) return;
     
     try {
-      const savedProgress = wx.getStorageSync('gameProgress');
-      // 加载进度但不打印日志
+      return wx.getStorageSync('gameProgress');
     } catch (e) {
       // 静默处理错误
     }
@@ -1270,13 +1131,6 @@ export default class FindGameMain {
     this.ui.scoreHistoryScrollOffset = 0;
     this.ui.scoreHistoryScrollVelocity = 0;
     this.ui.scoreHistoryIsTouching = false;
-  }
-
-  handleHighScore(level, newScore, previousBest) {
-    if (level === 'memory') return; // 接力纪录直接显示在结算面板内
-    this.vibrationManager.vibrateCombo(2);
-    this.soundManager.playUiClick();
-    this.ui.showHighScoreCelebration(newScore, previousBest, level);
   }
 
   handleSkillUnlock(skillId) {

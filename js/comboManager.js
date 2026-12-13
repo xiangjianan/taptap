@@ -4,6 +4,8 @@ export default class ComboManager {
     this.maxCombo = 0;
     this.comboTimer = null;
     this.comboTimeLimit = 2000;
+    this.deadline = 0;
+    this.pausedRemaining = null;
     this.lastComboLevel = null;
     this.comboMultiplier = 1.0;
     this.onComboUpdate = null;
@@ -58,18 +60,34 @@ export default class ComboManager {
     this.breakCombo();
   }
 
-  resetComboTimer() {
+  resetComboTimer(duration = this.comboTimeLimit) {
     this.clearComboTimer();
-    this.comboTimer = setTimeout(() => {
-      this.breakCombo();
-    }, this.comboTimeLimit);
+    this.deadline = Date.now() + duration;
+    this.comboTimer = setTimeout(() => this.breakCombo(), duration);
+  }
+
+  getRemainingRatio() {
+    if (!this.comboCount || !this.comboTimeLimit) return 0;
+    const remaining = this.pausedRemaining ?? (this.deadline - Date.now());
+    return Math.max(0, Math.min(1, remaining / this.comboTimeLimit));
+  }
+
+  pause() {
+    if (this.comboTimer === null) return;
+    const remaining = Math.max(0, this.deadline - Date.now());
+    this.clearComboTimer();
+    this.pausedRemaining = remaining;
+  }
+
+  resume() {
+    if (this.pausedRemaining !== null) this.resetComboTimer(this.pausedRemaining);
   }
 
   clearComboTimer() {
-    if (this.comboTimer) {
-      clearTimeout(this.comboTimer);
-      this.comboTimer = null;
-    }
+    if (this.comboTimer !== null) clearTimeout(this.comboTimer);
+    this.comboTimer = null;
+    this.deadline = 0;
+    this.pausedRemaining = null;
   }
 
   breakCombo() {
