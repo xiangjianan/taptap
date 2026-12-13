@@ -1,15 +1,15 @@
 export default class ShareManager {
   constructor() {
     this.shareTitles = [
-      '数一数噻 - 找回消失的专注力！',
-      '我能找到所有数字，你能吗？',
-      '挑战你的专注力极限！数一数噻',
-      '这个数字游戏太上头了！'
+      '来数一数噻，咱俩比比眼力！',
+      '从1点到100，你要用多久？',
+      '先别急着找1，你第一眼看到的是几？',
+      '盖住数字，你还记得2在哪吗？'
     ];
     this.shareImages = [
-      'https://mmocgame.qpic.cn/wechatgame/ia9bI9ZkVFJ0CQMNicgq67tocDwKuP04ZDq7wLKNJBbHHJBH4OQ21TFMiawj5A72wCD/0',
-      'https://mmocgame.qpic.cn/wechatgame/ZSNQDes4Pge8bRywMDtto8JeM9x6lHUALVbnZBx92CaDlhLVdEayqKC98OovB4gm/0',
-      'https://mmocgame.qpic.cn/wechatgame/RptOPklgbiaXPTic6NlTM54IcazvL5BlrqwibHfrDEzZhWn5U6V89ic14nJQHmFAthCg/0'
+      'https://mmocgame.qpic.cn/wechatgame/oNibPNEq5rtKBlcsmibWvNzqPhU83mYulQ3crEd6jaOjl8P8fXWzYrvsPMS7LTb1HI/0',
+      'https://mmocgame.qpic.cn/wechatgame/oNibPNEq5rtKN3el2LCuxYUEzDLsDtx7Dggs4pLCvibuibFabHYefhQUA8quMSjCmrS/0',
+      'https://mmocgame.qpic.cn/wechatgame/oNibPNEq5rtJG469vm1wcdibv1EgoAQ7dLBbgleKbBQrvTouHhBCBqDLHj64vL2oiaF/0'
     ];
   }
 
