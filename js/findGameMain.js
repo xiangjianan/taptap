@@ -494,7 +494,10 @@ export default class FindGameMain {
 
       if (this.gameManager.isTimedMode()) {
         if (timeReward > 0) {
-          this.ui.showFloatingText(center.x, center.y, `+${timeReward}秒`, '#FBBF24', 'tap');
+          // Leave the center of small cells clear for the lucky-star spark.
+          const lift = this.gameManager.totalNumbers > 10 ? 18 : 6;
+          const x = Math.max(48, Math.min(this.ui.width - 48, center.x));
+          this.ui.showFloatingText(x, center.y - lift, `+${timeReward}秒`, '#FBBF24', 'tap');
         }
       } else {
         if (comboCount > 3) {
@@ -549,8 +552,8 @@ export default class FindGameMain {
       this.handleEggTriggered(egg);
     };
 
-    this.gameManager.onRewardTriggered = (reward) => {
-      this.ui.showRewardNotification(reward);
+    this.gameManager.onRewardTriggered = (reward, center) => {
+      this.ui.showRewardNotification(reward, center);
       this.soundManager.playCoin();
     };
 

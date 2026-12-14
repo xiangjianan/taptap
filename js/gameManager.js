@@ -244,7 +244,7 @@ export default class GameManager {
       });
       
       if (reward && this.onRewardTriggered) {
-        this.onRewardTriggered(reward);
+        this.onRewardTriggered(reward, center);
       }
     }
 

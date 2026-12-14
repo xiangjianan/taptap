@@ -200,7 +200,7 @@ export function icon(ctx, name, x, y, size, color = ink) {
   ctx.restore();
 }
 
-function sparkle(ctx, x, y, r, fill) {
+export function sparkle(ctx, x, y, r, fill) {
   ctx.save();
   ctx.translate(x, y);
   ctx.beginPath();

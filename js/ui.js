@@ -2,10 +2,16 @@ import { getColorScheme, MEMORY_COVER } from './constants/colors.js';
 import { ROUND_SIZES, RELAY_TOTAL, MAX_HEARTS } from './memoryRelay.js';
 import TapEffects from './tapEffects.js';
 import { prefersReducedMotion } from './visualTheme.js';
-import { bunny, buttonFace, confetti, icon, label, oval, pill, poster } from './gameArt.js';
+import { bunny, buttonFace, confetti, icon, label, oval, pill, poster, sparkle } from './gameArt.js';
 
 const { text: ink, textSecondary: muted, primary: blue, background: cloud, border: line } = getColorScheme();
 const white = '#FFFFFF';
+const REWARD_STYLES = {
+  time: { color: '#71F2CA', name: '加时', icon: 'timed' },
+  hint: { color: '#D5FB62', name: '提示', icon: 'hint' },
+  coin: { color: '#FFD550', name: '金币', icon: 'coin' }
+};
+const REWARD_POP_DURATION = 0.85;
 const MODES = [
   { id: 'timed', label: '限时模式', color: blue, tip: '从 1 开始按顺序点，点对加时，点错扣时' },
   { id: 'untimed', label: '自由模式', color: '#007969', tip: '没有倒计时，慢慢找出 1 到 100' },
@@ -91,7 +97,6 @@ export default class UI {
     
     // 奖励通知
     this.rewardNotifications = [];
-    this.rewardNotificationDuration = 2000;
     
     this.showAchievements = false;
     this.achievementsData = null;
@@ -312,15 +317,69 @@ export default class UI {
     ctx.restore();
   }
 
-  showRewardNotification(reward) {
-    if (reward) this.rewardNotifications.push({ reward, age: 0 });
+  showRewardNotification(reward, center) {
+    if (!reward) return;
+    const { type, amount } = reward;
+    const value = '+' + amount + (type === 'time' ? '秒' : '');
+    // The newest drop owns the header. Earlier pops finish at their own tiles.
+    this.rewardNotifications.unshift({ type, value, center, age: 0, ...REWARD_STYLES[type] });
+    if (this.rewardNotifications.length > 3) this.rewardNotifications.pop();
   }
 
   updateRewardNotifications(deltaTime) {
-    const drop = this.rewardNotifications[0];
-    if (!drop || this.isPaused) return;
-    drop.age += deltaTime;
-    if (drop.age * 1000 >= this.rewardNotificationDuration) this.rewardNotifications.shift();
+    if (this.isPaused) return;
+    for (let i = this.rewardNotifications.length - 1; i >= 0; i--) {
+      const drop = this.rewardNotifications[i];
+      drop.age += deltaTime;
+      if (drop.age >= (i === 0 ? 2 : REWARD_POP_DURATION)) this.rewardNotifications.splice(i, 1);
+    }
+  }
+
+  renderRewardPops(ctx, totalNumbers, footerHeight) {
+    if (this.isPaused || this.gameState !== 'playing' || this.showModal) return;
+    const compact = totalNumbers > 10;
+    for (let i = this.rewardNotifications.length - 1; i >= 0; i--) {
+      const { center, age, color, value, name, icon: symbol } = this.rewardNotifications[i];
+      if (!center || age >= REWARD_POP_DURATION) continue;
+      const t = age / REWARD_POP_DURATION;
+      const x = compact ? center.x : Math.max(55, Math.min(this.width - 55, center.x));
+      // Start below the ordinary +seconds text, then lift into the cleared tile.
+      const y = compact ? center.y : Math.min(this.height - footerHeight - 14,
+        center.y + 26 - (this.reducedMotion ? 0 : 34 * t));
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.globalAlpha = Math.min(1, (1 - t) * 4);
+      if (!this.reducedMotion) {
+        const pop = Math.sin(Math.PI * Math.min(1, age / 0.26));
+        ctx.scale(1 + pop * 0.08, 1 + pop * 0.08);
+        for (let j = 0; j < 6; j++) {
+          const angle = (j + 0.5) * Math.PI / 3;
+          sparkle(ctx, Math.cos(angle) * ((compact ? 18 : 49) + 26 * t), Math.sin(angle) * (26 + 22 * t),
+            (j % 2 ? 6 : 9) * (1 - t), j % 2 ? '#FFBD16' : blue);
+        }
+      }
+      if (compact) {
+        oval(ctx, 0, 0, 11, 11, ink, color, 2);
+        sparkle(ctx, 0, 0, 9, color);
+      } else {
+        pill(ctx, -49, -15, 98, 30, 15, ink, color, 2);
+        icon(ctx, symbol, -32, 0, 20, color);
+        label(ctx, symbol === 'timed' ? '额外 ' + value : name + ' ' + value, 11, 0, 16, color, 64, 700);
+      }
+      ctx.restore();
+    }
+  }
+
+  renderRewardHighlight(ctx, type, button) {
+    const drop = this.rewardNotifications.find(d => d.type === type);
+    if (!drop || drop.age >= REWARD_POP_DURATION) return;
+    const t = drop.age / REWARD_POP_DURATION;
+    const { x, y, width, height } = button;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, (1 - t) * 3);
+    const pad = this.reducedMotion ? 0 : 3 * Math.sin(Math.PI * t);
+    pill(ctx, x - pad, y - pad, width + pad * 2, height + pad * 2, height, drop.color);
+    ctx.restore();
   }
 
   updateEffects(deltaTime) {
@@ -479,6 +538,7 @@ export default class UI {
 
   initMenu() {
     this.cancelHomePress();
+    this.rewardNotifications = [];
     this.gameState = 'menu';
     this.showInstructions = false;
     this.memory = null;
@@ -1130,6 +1190,7 @@ export default class UI {
     this.renderHeader(ctx, headerHeight, isMobile, timeLeft);
     
     this.renderFooter(ctx, footerHeight, isMobile, currentNumber, totalNumbers);
+    this.renderRewardPops(ctx, totalNumbers, footerHeight);
   }
 
   renderHeader(ctx, headerHeight, isMobile, timeLeft) {
@@ -1154,6 +1215,7 @@ export default class UI {
     this.headerButtons.push(pause);
     const timed = this.gameMode === 'timed';
     const color = timed && timeLeft <= 5 ? this.getScheme().danger : ink;
+    this.renderRewardHighlight(ctx, 'time', pause);
     if (this.isPressed(pause)) pill(ctx, pause.x, pause.y, w, size, size / 2, '#E3E6F3');
     const text = this.memory ? '第 ' + this.memory.round + ' / ' + ROUND_SIZES.length + ' 轮'
       : timed ? Math.max(0, timeLeft).toFixed(1) + 's' : this.levelConfig[this.currentLevel].name;
@@ -1178,9 +1240,11 @@ export default class UI {
     }
     const drop = this.rewardNotifications[0];
     if (drop) {
-      const { type, amount } = drop.reward;
-      icon(ctx, type === 'time' ? 'timed' : type, coinX + 14, y, 22, this.activeMode.color);
-      label(ctx, '+' + amount + (type === 'time' ? '秒' : ''), coinX + coinW / 2 + 14, y, 15, ink, coinW - 30);
+      const mid = coinX + coinW / 2;
+      pill(ctx, coinX, y - 22, coinW, 44, 15, ink);
+      sparkle(ctx, mid - 25, y - 10, 6, drop.color);
+      label(ctx, '幸运之星', mid + 6, y - 10, 11, white, coinW - 24);
+      label(ctx, drop.name + ' ' + drop.value, mid, y + 9, 16, drop.color, coinW - 10, 700);
     } else this.drawCoins(ctx, coinX, y, coinW);
   }
 
@@ -1255,6 +1319,7 @@ export default class UI {
     this.headerButtons.push(hint);
     const hasHint = this.hintCount > 0;
     buttonFace(ctx, hint.x, hint.y, hint.width, hint.height, white, hasHint && this.isPressed(hint), 22);
+    this.renderRewardHighlight(ctx, 'hint', hint);
     icon(ctx, 'hint', margin + 17, y, 22 + (this.reducedMotion ? 0 : 4 * this.hintButtonAnimation), hasHint ? ink : muted);
     label(ctx, String(this.hintCount), margin + 37, y, 15, ink, 18);
 

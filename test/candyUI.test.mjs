@@ -188,3 +188,34 @@ skills.handleSkillsScroll(10000);
 const { bottom, rows } = skills.getSkillsLayout();
 assert.ok(rows.at(-1).y + rows.at(-1).h <= bottom);
 console.log('Skills: shared scroll and purchase hit boxes passed');
+
+const lucky = new UI(320, 568, { top: 64, bottom: 0 });
+lucky.setGameMode('timed');
+lucky.initGame();
+const renderRewards = (dt, total = 10) => {
+  const ctx = context();
+  lucky.render(ctx, 'playing', 2, total, 18, dt);
+  return ctx.labels;
+};
+const tile = { x: 26, y: 160 };
+lucky.showRewardNotification({ type: 'time', amount: 3 }, tile);
+const first = renderRewards(0.1);
+assert.ok(first.includes('幸运之星') && first.includes('加时 +3秒') && first.includes('额外 +3秒'));
+lucky.showRewardNotification({ type: 'hint', amount: 1 }, { x: 245, y: 398 });
+const second = renderRewards(0.1);
+assert.ok(second.includes('提示 +1') && !second.includes('加时 +3秒'), 'Latest drop takes over the header immediately');
+assert.ok(second.includes('额外 +3秒'), 'The first tile pop still finishes independently');
+lucky.isPaused = true;
+renderRewards(5);
+lucky.isPaused = false;
+assert.ok(renderRewards(0.1).includes('额外 +3秒'));
+assert.deepEqual(renderRewards(0.8).filter(s => s === '提示 +1'), ['提示 +1']);
+assert.ok(!renderRewards(1.1).includes('幸运之星'));
+lucky.reducedMotion = true;
+for (let n = 1; n <= 15; n++) lucky.showRewardNotification({ type: 'coin', amount: n }, tile);
+assert.ok(lucky.rewardNotifications.length <= 3);
+assert.deepEqual(renderRewards(0.1, 100).filter(s => s.startsWith('金币 +')), ['金币 +15'],
+  'Dense boards only show the reward text once, in the header');
+lucky.initGame();
+assert.ok(!renderRewards(0.1).includes('幸运之星'));
+console.log('Lucky star: immediate rewards, pause, dense boards and restart passed');
