@@ -1,3 +1,6 @@
+import { scoreKey } from './scoreManager.js';
+import { LEVELS } from './levels.js';
+import { mapLayout, renderMap, stars } from './levelMap.js';
 import { getColorScheme, MEMORY_COVER } from './constants/colors.js';
 import { ROUND_SIZES, RELAY_TOTAL, MAX_HEARTS } from './memoryRelay.js';
 import TapEffects from './tapEffects.js';
@@ -28,11 +31,12 @@ export default class UI {
     this.onBackToMenu = null;
     this.onRefreshGame = null;
     this.currentLevel = 1;
-    this.levelConfig = {
-      1: { count: 10, name: '第一关' },
-      2: { count: 100, name: '第二关' }
-    };
-    
+    this.campaign = null;
+    this.showMap = false;
+    this.mapDetail = null;
+    this.mapAge = 0;
+    this.hintsUsed = 0;
+
     this.showModal = false;
     this.modalType = null;
     this.modalTitle = '';
@@ -152,8 +156,10 @@ export default class UI {
 
     // Score history
     this.showScoreHistory = false;
-    this.scoreHistoryData = { 1: [], 2: [], memory: [] };
-    this.scoreHistoryTab = 1;
+    this.scoreHistoryData = {};
+    this.scoreMode = 'timed';
+    this.showOldScores = false;
+    this.scoreLevel = 1;
     this.scoreHistoryScrollOffset = 0;
     this.scoreHistoryTouchStartY = 0;
     this.scoreHistoryLastTouchY = 0;
@@ -174,6 +180,10 @@ export default class UI {
     return getColorScheme();
   }
 
+  get mapProgress() {
+    return this.campaign?.[this.gameMode];
+  }
+
   get activeMode() {
     return MODES.find(m => m.id === this.gameMode) || MODES[0];
   }
@@ -189,7 +199,13 @@ export default class UI {
       ctx.scale(scale, scale);
       ctx.translate(-cx, -cy);
     }
-    if (id === 'start') {
+    if (id === 'map') {
+      const color = this.activeMode.color;
+      if (held) pill(ctx, x, y, w, h, h / 2, cloud);
+      icon(ctx, 'map', cx - 67, cy, 20, color);
+      label(ctx, text, cx + 3, cy, 15, color, w - 70);
+      icon(ctx, 'arrow', cx + 72, cy, 17, color);
+    } else if (id === 'start') {
       buttonFace(ctx, x, y, w, h, this.activeMode.color, held, h / 2);
       label(ctx, text, cx - 15, cy, h < 58 ? 18 : 20, white, w - 70, 700);
       icon(ctx, 'arrow', cx + (h < 58 ? 42 : 48), cy, 23, white);
@@ -287,7 +303,7 @@ export default class UI {
   }
 
   hasForegroundPanel() {
-    return this.showShop || this.showSkills || this.showAchievements || this.showScoreHistory || this.showInstructions || this.showModal;
+    return this.showMap || this.showShop || this.showSkills || this.showAchievements || this.showScoreHistory || this.showInstructions || this.showModal;
   }
 
   updateAchievementNotifications(deltaTime) {
@@ -538,6 +554,8 @@ export default class UI {
 
   initMenu() {
     this.cancelHomePress();
+    this.showMap = false;
+    this.mapDetail = null;
     this.rewardNotifications = [];
     this.gameState = 'menu';
     this.showInstructions = false;
@@ -573,6 +591,11 @@ export default class UI {
     return { x: soundX - 22, y: toolbarY - 22, width: 44, height: 44 };
   }
 
+  get settingsButton() {
+    const { settingsX, toolbarY } = this.getMenuLayout();
+    return { x: settingsX - 22, y: toolbarY - 22, width: 44, height: 44 };
+  }
+
   getMenuLayout() {
     const { top, bottom, menuButton } = this.safeArea;
     const wide = this.width >= 880 && this.width / this.height > 1.14;
@@ -587,7 +610,7 @@ export default class UI {
     const navHeight = compact ? 54 : 64;
     const tipHeight = compact ? 43 : 58;
     const block = switcherHeight + tipHeight + startButtonHeight + navHeight;
-    const gap = Math.min(66, Math.max(18, (available - block) * 0.116));
+    const gap = Math.min(68, Math.max(48, (available - block) * 0.145));
     const padding = compact ? 21 : 37;
     const inset = compact ? 23 : 37;
     const edge = wide ? this.height : this.height - bottom - padding - block - gap - inset;
@@ -600,9 +623,11 @@ export default class UI {
     const heroX = heroWidth / 2;
     const toolbarY = menuButton ? menuButton.top + menuButton.height / 2 : top + 38;
     const coinX = 20;
-    const coinWidth = 30 + Math.min(70, String(this.coins).length * 10);
+    const toolbarRight = menuButton?.left ?? this.width - 104;
+    const coinWidth = Math.min(100, 30 + String(this.coins).length * 10, toolbarRight - coinX - 98);
     const soundX = coinX + coinWidth + 4 + 22;
-    return { wide, split, width, margin, edge, heroX, scale, extra, toolbarY, coinX, coinWidth, soundX,
+    const settingsX = soundX + 46;
+    return { wide, split, width, margin, edge, heroX, scale, extra, toolbarY, coinX, coinWidth, soundX, settingsX,
       switcherY, switcherHeight, startY, startButtonHeight, navY, navHeight };
   }
 
@@ -615,16 +640,45 @@ export default class UI {
       ['achievements', '成就', 'trophy', () => this.onOpenAchievements()]
     ];
     const step = (width + 8) / links.length;
-    return [{
-      id: 'start', text: this.gameMode === 'memory' ? '开始接力' : '开始游戏',
+    const next = this.mapProgress ? this.mapProgress.next : 1;
+    const buttons = [{
+      id: 'start', text: this.gameMode === 'memory' ? '开始接力' : !next ? '选择关卡' : next === 1 ? '开始闯关' : '继续闯关',
       x: margin, y: startY, width, height: startButtonHeight, action: () => this.onStartGame()
     }, ...links.map(([id, text, symbol, action], i) => ({
       id, text, icon: symbol, action,
       x: margin + i * step, y: navY, width: step - 8, height: navHeight
     }))];
+    if (this.mapProgress && this.gameMode !== 'memory') {
+      buttons.push({
+        id: 'map', text: '闯关地图  ' + this.mapProgress.cleared + ' / ' + LEVELS.length,
+        x: margin + (width - 200) / 2, y: (startY + startButtonHeight + navY - 44) / 2,
+        width: 200, height: 44, action: () => this.openMap()
+      });
+    }
+    return buttons;
+  }
+
+  openMap() {
+    this.showMap = true;
+    this.mapDetail = null;
+    this.mapAge = 0;
+  }
+
+  handleMapClick(x, y) {
+    const button = this.panelButtonAt(x, y);
+    if (!button) return true;
+    this.playClickFeedback(button.level ? 'tab' : button.id === 'detailPlay' || button.id === 'mapPlay' ? 'start' : 'menu');
+    if (button.level) this.mapDetail = button.level;
+    else if (button.id === 'detailClose') this.mapDetail = null;
+    else if (button.id === 'mapBack' || (button.id === 'mapPlay' && !this.mapProgress.next)) this.showMap = false;
+    else this.onStartGame(this.mapDetail?.id || this.mapProgress.next);
+    return true;
   }
 
   initGame(memory = null) {
+    this.showMap = false;
+    this.mapDetail = null;
+    this.hintsUsed = 0;
     this.cancelHomePress();
     this.gameState = 'playing';
     this.memory = memory;
@@ -654,6 +708,7 @@ export default class UI {
   }
 
   panelButtonAt(x, y) {
+    if (this.showMap) return mapLayout(this).buttons.find(b => this.isPointInButton(x, y, b));
     const panel = this.getPanelLayout(this.showInstructions);
     if (this.isPointInButton(x, y, panel.button)) return panel.button;
     if (this.showSkills || this.showShop) {
@@ -694,7 +749,8 @@ export default class UI {
     const segment = this.isPointInModeSwitcher(x, y);
     const mascot = this.mascotBox && this.isPointInButton(x, y, this.mascotBox);
     const sound = this.isPointInButton(x, y, this.soundButton);
-    this.homePress = { source: 'menu', button, segment, mascot, sound };
+    const settings = this.isPointInButton(x, y, this.settingsButton);
+    this.homePress = { source: 'menu', button, segment, mascot, sound, settings };
     this.modeSwitcher.clickedSegment = segment;
     return true;
   }
@@ -706,7 +762,7 @@ export default class UI {
 
   releaseHomePress(x, y) {
     if (!this.homePress) return false;
-    const { source, button, segment, mascot, sound } = this.homePress;
+    const { source, button, segment, mascot, sound, settings } = this.homePress;
     this.cancelHomePress();
     if (source === 'egg') {
       if (button && this.eggTriggered && this.isPointInButton(x, y, button)) this.handleClick(x, y);
@@ -727,6 +783,11 @@ export default class UI {
       return true;
     }
     if (this.gameState !== 'menu') return true;
+    if (settings && this.isPointInButton(x, y, this.settingsButton)) {
+      this.playClickFeedback('tab');
+      this.showSettings();
+      return true;
+    }
     if (sound && this.isPointInButton(x, y, this.soundButton)) {
       this.soundEnabled = !this.soundEnabled;
       this.onSoundChange?.(this.soundEnabled);
@@ -792,6 +853,7 @@ export default class UI {
       return this.handleModalClick(x, y);
     }
 
+    if (this.showMap) return this.handleMapClick(x, y);
     if (this.showShop || this.showSkills) {
       return this.handleSkillsClick(x, y);
     }
@@ -801,8 +863,15 @@ export default class UI {
       if (this.showScoreHistory) {
         const tab = this.getScoreTabs(layout.x, layout.y, layout.width, layout.mobile)
           .find(item => this.isPointInButton(x, y, item));
-        if (tab && this.scoreHistoryTab !== tab.id) {
-          this.scoreHistoryTab = tab.id;
+        if (tab) {
+          if (tab.step) {
+            const index = this.scoreLevel - 1 + tab.step;
+            this.scoreLevel = 1 + (index + LEVELS.length) % LEVELS.length;
+          } else if (tab.id !== 'legacy' && tab.id !== this.scoreMode) {
+            this.scoreMode = tab.id;
+            this.scoreLevel = this.lastScoreLevel();
+          }
+          this.showOldScores = tab.id === 'legacy';
           this.scoreHistoryScrollOffset = 0;
           this.scoreHistoryScrollVelocity = 0;
           this.playClickFeedback('tab');
@@ -833,7 +902,10 @@ export default class UI {
     
     for (const button of allButtons) {
       if (this.isPointInButton(x, y, button)) {
-        if (button.id === 'hint' && this.hintCount <= 0) return true;
+        if (button.id === 'hint' && (!this.hintCount || this.hintsUsed >= LEVELS[this.currentLevel - 1].hints)) {
+          this.showFloatingText(this.width / 2, button.y - 24, this.hintCount ? '本局提示已用完' : '暂无提示', muted, 'tap');
+          return true;
+        }
         if (button.id === 'pause') {
           this.playClickFeedback('pause');
           if (this.onTogglePause) this.onTogglePause();
@@ -855,12 +927,11 @@ export default class UI {
     return false;
   }
 
-  onStartGame() {
-    this.currentLevel = 1;
-    if (this.onGameStart) {
-      const count = this.gameMode === 'memory' ? ROUND_SIZES[0] : this.levelConfig[this.currentLevel].count;
-      this.onGameStart(count, this.currentLevel, this.gameMode);
-    }
+  onStartGame(level = this.mapProgress ? this.mapProgress.next : 1) {
+    if (this.gameMode === 'memory') return this.onGameStart?.(ROUND_SIZES[0], 1, 'memory');
+    if (!level) return this.openMap();
+    if (this.mapProgress && !this.mapProgress.canPlay(level)) return;
+    this.onGameStart?.(LEVELS[level - 1].count, level, this.gameMode);
   }
 
   onShowInstructions() {
@@ -883,7 +954,7 @@ export default class UI {
   }
 
   onSelectMode(mode) {
-    this.gameMode = mode;
+    this.setGameMode(mode);
     this.refreshMenuButtons();
     if (this.onModeChange) {
       this.onModeChange(mode);
@@ -900,6 +971,10 @@ export default class UI {
   }
 
   setGameMode(mode) {
+    if (mode !== this.gameMode) {
+      this.mapFrom = null;
+      this.mapDetail = null;
+    }
     this.gameMode = mode;
   }
 
@@ -955,6 +1030,8 @@ export default class UI {
   updateModalAnimation(deltaTime) {
     if (!this.showModal) return;
     this.modalAge += deltaTime;
+    if (this.modalType === 'gameComplete' && LEVELS[this.currentLevel - 1].fade &&
+        !this.reducedMotion && this.modalAge < 0.72) return;
     const direction = this.modalTargetAnimation ? 1 : -1;
     this.modalAnimation = this.reducedMotion ? this.modalTargetAnimation :
       Math.min(1, Math.max(0, this.modalAnimation + direction * deltaTime * 5));
@@ -962,6 +1039,7 @@ export default class UI {
   }
 
   renderModal(ctx) {
+    if (!this.modalAnimation) return;
     const relay = this.modalType === 'memoryResult';
     const result = relay || this.modalType === 'gameComplete' || this.modalType === 'gameFailed';
     ctx.save();
@@ -987,7 +1065,7 @@ export default class UI {
       } else {
         const color = this.activeMode.color;
         oval(ctx, cx, y + 44, 24, 24, color);
-        icon(ctx, 'pause', cx, y + 44, 26, white);
+        icon(ctx, this.modalType === 'settings' ? 'settings' : 'pause', cx, y + 44, 26, white);
         label(ctx, this.modalTitle, cx, y + 99, 25, ink, w - 38, 700);
         label(ctx, this.modalMessage, cx, y + 131, 15, muted, w - 36, 400);
       }
@@ -1002,7 +1080,8 @@ export default class UI {
       : this.roundStats;
     const { currentBest, previousBest, isNewHighScore } = result;
     const record = isNewHighScore && previousBest;
-    let headline = won ? (this.currentLevel === 1 ? '第一关通过！' : '百格通关！') : '时间到啦';
+    const reward = this.roundStats?.reward;
+    let headline = won ? (this.mapProgress?.next === null && reward?.first ? '全部通关！' : '第 ' + this.currentLevel + ' 关通过！') : '时间到啦';
     if (relay) {
       headline = won ? (this.memory.perfectRounds === ROUND_SIZES.length ? '全对通关！' : '接力成功！')
         : '闯到第 ' + this.memory.round + ' 轮';
@@ -1015,7 +1094,7 @@ export default class UI {
     } else if (record) {
       const improvement = previousBest.score === found
         ? '快了 ' + (previousBest.timeSpent - currentBest.timeSpent).toFixed(2) + ' 秒'
-        : '多找到 ' + (found - previousBest.score) + ' 个';
+        : '找到 ' + found + ' 个，比原纪录多 ' + (found - previousBest.score) + ' 个';
       note = '新纪录！' + improvement;
     }
 
@@ -1038,7 +1117,7 @@ export default class UI {
 
     const actionsY = top + available - 112 - Math.max(18, sheet * 0.097);
     const statsHeight = actionsY - edge;
-    const metricY = edge + statsHeight * 0.33;
+    const metricY = edge + statsHeight * (reward ? 0.26 : 0.33);
     const half = width / 2;
     pill(ctx, cx - 0.5, metricY - 31, 1, 56, 0, line);
     const cells = [['找到数字', found + ' / ' + total], ['用时 (秒)', time.toFixed(2)]];
@@ -1047,8 +1126,22 @@ export default class UI {
       label(ctx, key, x, metricY - 24, 14, muted, half - 12, 500);
       label(ctx, value, x, metricY + 12, width < 318 ? 30 : 36, ink, half - 12, 700);
     });
-    label(ctx, detail, cx, edge + statsHeight * 0.65, 16, ink, width);
-    label(ctx, note, cx, edge + statsHeight * 0.81, 15, record ? this.activeMode.color : muted, width, record ? 700 : 400);
+    if (reward) {
+      const offset = edge + statsHeight * 0.55;
+      const bonuses = (reward.starBonus ? '  星级 +' + reward.starBonus : '') +
+        (reward.comboCoins ? '  连击 +' + reward.comboCoins : '') +
+        (reward.perfectBonus ? '  满星 +' + reward.perfectBonus : '');
+      stars(ctx, cx - 72, offset, reward.stars, 13);
+      icon(ctx, 'coin', cx - 9, offset, 21);
+      label(ctx, (reward.first ? '首通 ' : '重玩 ') + '+' + reward.coins, cx + 57, offset, 17, ink, 107);
+      const subline = bonuses ? '基础 +' + reward.base + bonuses : note;
+      label(ctx, subline, cx, edge + statsHeight * 0.71, 14, muted, width, 500);
+      label(ctx, record && bonuses ? note : detail + '  ·  提示 ' + this.roundStats.hintsUsed + ' 次',
+        cx, edge + statsHeight * 0.87, 14, record && bonuses ? this.activeMode.color : ink, width);
+    } else {
+      label(ctx, detail, cx, edge + statsHeight * 0.65, 16, ink, width);
+      label(ctx, note, cx, edge + statsHeight * 0.81, 15, record ? this.activeMode.color : muted, width, record ? 700 : 400);
+    }
     this.renderModalButtons(ctx, cx - half, actionsY, width);
   }
 
@@ -1056,7 +1149,7 @@ export default class UI {
     const split = this.modalButtons.length === 3;
     this.modalButtons.forEach((button, index) => {
       const primary = index === 0;
-      const danger = button.id === 'confirm';
+      const danger = button.id === 'confirm' || button.id === 'reset';
       const w = !primary && split ? (width - 12) / 2 : width;
       const left = index === 2 ? x + w + 12 : x;
       const top = primary ? y : y + 64;
@@ -1064,8 +1157,12 @@ export default class UI {
       Object.assign(button, { x: left, y: top, width: w, height: h });
       const fill = danger ? '#FDE9EF' : primary ? this.activeMode.color : cloud;
       const cy = buttonFace(ctx, left, top, w, h, fill, this.isPressed(button), h / 2);
-      const text = primary && button.id === 'nextLevel' ? '下一关  ·  找 100' : button.text;
-      label(ctx, text, left + w / 2, cy, primary ? 18 : 16, danger ? '#B81A3C' : primary ? white : ink, w - 18);
+      if (button.subtitle) {
+        label(ctx, button.text, left + w / 2, cy - 9, 17, white, w - 18, 700);
+        label(ctx, button.subtitle, left + w / 2, cy + 11, 13, white, w - 24, 400);
+      } else {
+        label(ctx, button.text, left + w / 2, cy, primary ? 18 : 16, danger ? '#B81A3C' : primary ? white : ink, w - 18);
+      }
     });
   }
 
@@ -1099,20 +1196,21 @@ export default class UI {
     this.tapFeedback.render(ctx);
   }
 
-  renderContent(ctx, gameState, currentNumber, totalNumbers, timeLeft = 5.0, deltaTime = 0.016) {
+  renderContent(ctx, gameState, currentNumber, totalNumbers, timeLeft = 15, deltaTime = 0.016, found = currentNumber - 1) {
     ctx.shadowBlur = 0;
     ctx.shadowColor = 'transparent';
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 0;
 
     this.gameState = gameState;
-    
+    this.found = found;
+
     this.updateEffects(deltaTime);
     if (gameState === 'playing' && !this.isPaused) {
       const changed = currentNumber !== this.lastNumber;
       this.targetPulse = changed && !this.reducedMotion ? 1 : Math.max(0, this.targetPulse - deltaTime * 5);
       this.lastNumber = currentNumber;
-      const progress = Math.min(1, (currentNumber - 1) / totalNumbers);
+      const progress = Math.min(1, found / totalNumbers);
       this.displayProgress += (progress - this.displayProgress) * (this.reducedMotion ? 1 : 1 - Math.exp(-19 * deltaTime));
       if (this.memory) {
         this.heartPulse = this.lastHearts !== this.memory.hearts && !this.reducedMotion
@@ -1124,7 +1222,11 @@ export default class UI {
     this.updateAchievementNotifications(deltaTime);
     this.updateShopScrollInertia(deltaTime);
 
-    if (gameState === 'menu') {
+    if (gameState === 'menu' && this.showMap) {
+      this.mapAge += deltaTime;
+      if (this.mapAge > 0.55) this.mapFrom = null;
+      renderMap(ctx, this);
+    } else if (gameState === 'menu') {
       this.renderMenu(ctx);
       if (this.showShop || this.showSkills) this.renderSkills(ctx);
       else if (this.showAchievements) this.renderAchievements(ctx);
@@ -1155,7 +1257,7 @@ export default class UI {
   }
 
   renderMenu(ctx) {
-    const { wide, split, edge, heroX, scale, extra, toolbarY, coinX, coinWidth, soundX, switcherY, switcherHeight, margin, width, startY, startButtonHeight, navY } = this.getMenuLayout();
+    const { wide, split, edge, heroX, scale, extra, toolbarY, coinX, coinWidth, soundX, settingsX, switcherY, switcherHeight, margin, width, startY, startButtonHeight, navY } = this.getMenuLayout();
     const cx = margin + width / 2;
     const mode = this.activeMode;
     ctx.save();
@@ -1169,14 +1271,24 @@ export default class UI {
     if (!wide) pill(ctx, 0, edge, this.width, this.height - edge + 44, 34, white);
     if (this.homePress?.sound) oval(ctx, soundX, toolbarY, 21, 21, 'rgba(255, 255, 255, 0.18)');
     icon(ctx, this.soundEnabled ? 'sound' : 'muted', soundX, toolbarY, 23, white);
+    if (this.homePress?.settings) oval(ctx, settingsX, toolbarY, 21, 21, 'rgba(255, 255, 255, 0.18)');
+    icon(ctx, 'settings', settingsX, toolbarY, 23, white);
     this.drawCoins(ctx, coinX, toolbarY, coinWidth, white);
     this.drawModeSwitcher(ctx);
     if (!this.achievementNotifications.length || this.hasForegroundPanel()) {
-      label(ctx, mode.tip, cx, (switcherY + switcherHeight + startY) / 2, width < 320 ? 13 : 14,
+      const next = this.mapProgress?.next;
+      const tip = !this.mapProgress || mode.id === 'memory' ? mode.tip : next
+        ? '第 ' + next + ' 关  ·  ' + LEVELS[next - 1].rule
+        : '全部通关  ·  已收集 ' + this.mapProgress.stars + ' / ' + LEVELS.length * 3 + ' 颗星';
+      label(ctx, tip, cx, (switcherY + switcherHeight + startY) / 2, width < 320 ? 13 : 14,
         muted, width - 6, 400);
     }
     const divider = (startY + startButtonHeight + navY) / 2;
-    pill(ctx, margin, divider, width, 1, 0, '#EBEDF4');
+    if (this.mapProgress && mode.id !== 'memory') {
+      const side = (width - 200) / 2;
+      pill(ctx, margin, divider, side, 1, 0, line);
+      pill(ctx, margin + width - side, divider, side, 1, 0, line);
+    } else pill(ctx, margin, divider, width, 1, 0, line);
     ctx.restore();
   }
 
@@ -1218,7 +1330,7 @@ export default class UI {
     this.renderRewardHighlight(ctx, 'time', pause);
     if (this.isPressed(pause)) pill(ctx, pause.x, pause.y, w, size, size / 2, '#E3E6F3');
     const text = this.memory ? '第 ' + this.memory.round + ' / ' + ROUND_SIZES.length + ' 轮'
-      : timed ? Math.max(0, timeLeft).toFixed(1) + 's' : this.levelConfig[this.currentLevel].name;
+      : timed ? Math.max(0, timeLeft).toFixed(1) + 's' : '第' + this.currentLevel + '关';
     const font = timed ? Math.min(w * 0.21, 30) : isMobile ? 17 : 20;
     const offset = this.memory ? -4 : 0;
     const labelWidth = Math.min(w - 32, timed ? text.length * font * 0.57 : font * (this.memory ? 4.6 : 3));
@@ -1312,19 +1424,20 @@ export default class UI {
     const margin = isMobile ? 14 : 24;
     const targetWidth = isMobile ? 82 : 104;
     const targetX = this.width - targetWidth - margin;
-    const found = Math.min(totalNumbers, currentNumber - 1);
-    this.renderTarget(ctx, targetX, y, targetWidth, found === totalNumbers ? '完成' : '找 ' + currentNumber);
+    const found = Math.min(totalNumbers, this.found);
+    this.renderTarget(ctx, targetX, y, targetWidth, this.shuffling ? '洗牌中' : found === totalNumbers ? '完成' : '找 ' + currentNumber);
 
-    const hint = { id: 'hint', x: margin, y: y - 22, width: 52, height: 44 };
+    const limit = LEVELS[this.currentLevel - 1].hints;
+    const hint = { id: 'hint', x: margin, y: y - 22, width: 78, height: 44 };
     this.headerButtons.push(hint);
-    const hasHint = this.hintCount > 0;
+    const hasHint = this.hintCount > 0 && this.hintsUsed < limit;
     buttonFace(ctx, hint.x, hint.y, hint.width, hint.height, white, hasHint && this.isPressed(hint), 22);
     this.renderRewardHighlight(ctx, 'hint', hint);
     icon(ctx, 'hint', margin + 17, y, 22 + (this.reducedMotion ? 0 : 4 * this.hintButtonAnimation), hasHint ? ink : muted);
-    label(ctx, String(this.hintCount), margin + 37, y, 15, ink, 18);
-
-    const w = Math.min(420, targetX - margin - 78);
-    const x = (targetX + margin + 52 - w) / 2;
+    label(ctx, (limit - this.hintsUsed) + '/' + limit, margin + 50, y - 7, 15, hasHint ? ink : muted, 40);
+    label(ctx, '库存 ' + this.hintCount, margin + 50, y + 9, 10, muted, 42);
+    const w = Math.min(420, targetX - margin - hint.width - 16);
+    const x = (targetX + margin + hint.width - w) / 2;
     const combo = this.comboData.count >= 2 && this.gameState === 'playing';
     const status = this.milestoneFlash?.label || (found + ' / ' + totalNumbers);
     label(ctx, status, x + (combo ? 28 : w / 2), y - 8, 15, ink, combo ? 56 : w);
@@ -1379,11 +1492,11 @@ export default class UI {
     const cx = this.width / 2;
     const step = (button.y - y - 84) / 14;
     const size = Math.min(15, Math.floor((width - 40) / 18), step * 0.78);
-    label(ctx, '从 1 开始，按顺序点数字', cx, y + 68, 15, muted, width - 24, 400);
+    label(ctx, '跟着底部目标找数字，通关解锁下一关', cx, y + 68, 15, muted, width - 24, 400);
     const rules = [
-      ['开局 10 秒，点对加时，点错扣时。', '2 秒内接着点对，就能连击。'],
-      ['不限时，慢慢找。卡住就点小灯泡。'],
-      ['记住位置，点 1 盖牌，再按顺序找。', '点错扣一颗心，可以再看 1.5 秒。', '每轮多一个数，全对补一颗心。', '从 4 个找到 10 个，闯过 7 轮就赢。']
+      ['开局 15 秒，点对加时，点错扣时。', '2 秒内连击，第 2 关起可用连击金币。'],
+      ['不限时，两个模式各自闯关、领星。', '零失误得两星，且不用提示可得三星。'],
+      ['记住位置，点 1 盖牌，再按顺序找。', '点错扣一颗心，可以再看 1.5 秒。', '从 4 到 10 共 7 轮，全对补一颗心。']
     ];
     let top = y + 84 + step * 0.75;
     const left = x + 23;
@@ -1612,33 +1725,55 @@ export default class UI {
     this.renderScoreHistoryList(ctx, x, y, width, height, mobile);
   }
 
+  lastScoreLevel() {
+    const progress = this.campaign?.[this.scoreMode];
+    if (!progress) return 1;
+    for (let id = LEVELS.length; id > 1; id--) {
+      if (progress.records[id] || this.scoreHistoryData[scoreKey(id, this.scoreMode)]?.length) return id;
+    }
+    return 1;
+  }
+
   getScoreTabs(modalX, modalY, modalWidth, isMobile) {
     const margin = isMobile ? 12 : 20;
-    const gap = isMobile ? 8 : 12;
-    const tabs = [
-      { id: 1, label: '第一关' },
-      { id: 2, label: '第二关' },
-      { id: 'memory', label: '记忆接力' }
-    ];
+    const gap = 6;
+    const tabs = MODES.map(m => ({ id: m.id, label: m.label }));
+    if (this.scoreMode !== 'memory' && this.scoreHistoryData[scoreKey(this.scoreLevel, this.scoreMode, true)]?.length) {
+      tabs.push({ id: 'legacy', label: this.scoreLevel === 2 ? '旧版50格' : '旧版' });
+    }
     const width = (modalWidth - 2 * margin - (tabs.length - 1) * gap) / tabs.length;
-    return tabs.map((tab, i) => ({
-      ...tab, x: modalX + margin + i * (width + gap), y: modalY + (isMobile ? 75 : 90),
-      width, height: 44
+    const y = modalY + (isMobile ? 70 : 86);
+    const buttons = tabs.map((tab, i) => ({
+      ...tab, x: modalX + margin + i * (width + gap), y, width, height: 44
     }));
+    if (this.scoreMode !== 'memory') {
+      buttons.push({ id: 'prevScore', x: modalX + margin, y: y + 48, width: 52, height: 44, step: -1 });
+      buttons.push({ id: 'nextScore', x: modalX + modalWidth - margin - 52, y: y + 48, width: 52, height: 44, step: 1 });
+    }
+    return buttons;
   }
 
   drawScoreHistoryTabs(ctx, modalX, modalY, modalWidth, isMobile) {
     for (const tab of this.getScoreTabs(modalX, modalY, modalWidth, isMobile)) {
-      const active = this.scoreHistoryTab === tab.id;
+      if (tab.step) {
+        icon(ctx, tab.step > 0 ? 'arrow' : 'menu', tab.x + 26, tab.y + 22, 20, ink);
+        if (tab.step > 0) {
+          const name = this.showOldScores && this.scoreLevel === 2 ? (this.scoreMode === 'timed' ? '限时 50 格' : '自由 50 格')
+            : LEVELS[this.scoreLevel - 1].name;
+          label(ctx, '第 ' + this.scoreLevel + ' 关  ·  ' + name, this.width / 2, tab.y + 22, 16, ink);
+        }
+        continue;
+      }
+      const active = (this.showOldScores ? 'legacy' : this.scoreMode) === tab.id;
       const cy = buttonFace(ctx, tab.x, tab.y, tab.width, tab.height, active ? ink : cloud, false, 22);
-      label(ctx, tab.label, tab.x + tab.width / 2, cy, isMobile ? 14 : 16, active ? white : muted);
+      label(ctx, tab.label, tab.x + tab.width / 2, cy, isMobile ? 14 : 16, active ? white : muted, tab.width - 8);
     }
   }
 
   renderScoreHistoryList(ctx, modalX, modalY, modalWidth, modalHeight, isMobile) {
-    const scores = this.scoreHistoryData[this.scoreHistoryTab] || [];
-
-    const listStartY = modalY + (isMobile ? 130 : 150);
+    const key = scoreKey(this.scoreLevel, this.scoreMode, this.showOldScores);
+    const scores = this.scoreHistoryData[key] || [];
+    const listStartY = modalY + (isMobile ? 126 : 142) + (this.scoreMode === 'memory' ? 0 : 42);
     const listEndY = modalY + modalHeight - (isMobile ? 80 : 90);
     const listHeight = listEndY - listStartY;
     const itemHeight = isMobile ? 60 : 68;
@@ -1667,7 +1802,7 @@ export default class UI {
       if (y + itemHeight < listStartY || y > listEndY) return;
       const cy = y + itemHeight / 2;
       const best = index === 0;
-      const memory = this.scoreHistoryTab === 'memory';
+      const memory = this.scoreMode === 'memory';
       const color = memory ? MEMORY_COVER.ink : this.activeMode.color;
       if (best) pill(ctx, itemX, y, itemWidth, itemHeight, 16, cloud);
       else pill(ctx, itemX + 12, y + itemHeight, itemWidth - 24, 1, 0, line);
@@ -1815,8 +1950,8 @@ export default class UI {
     const rise = this.reducedMotion ? 0 : (this.comboData.scale - 1) * 4;
     const accent = level ? this.getScheme().secondary : '#DFE4FF';
     pill(ctx, x, y - 12, w, 24, 12, accent);
-    icon(ctx, 'lightning', x + 12, y - rise, 15 + rise, ink);
-    label(ctx, text, x + w / 2 + 8, y, 13, ink, w - 26, 700);
+    if (w >= 67) icon(ctx, 'lightning', x + 12, y - rise, 15 + rise, ink);
+    label(ctx, text, x + w / 2 + (w >= 67 ? 8 : 0), y, 13, ink, w - (w >= 67 ? 26 : 8), 700);
     if (remaining > 0) pill(ctx, x + 10, y + 9, (w - 20) * remaining, 2, 1, ink);
   }
 
@@ -1848,7 +1983,7 @@ export default class UI {
       const isHovered = this.hoveredButton === button.id;
       const isClicked = this.isPressed(button);
       
-      const delay = i * 0.08;
+      const delay = button.id === 'map' ? 0.04 : i * 0.08;
       const alpha = Math.min(1, Math.max(0, (this.menuAnimation - delay) * 3));
       
       if (alpha <= 0) continue;
@@ -1954,15 +2089,14 @@ export default class UI {
     const bottom = y + height - (mobile ? 123 : 140);
     const itemHeight = mobile ? 86 : 96;
     const header = mobile ? 42 : 46;
-    const titles = { time: '时间技能', combo: '连击技能', assist: '辅助技能', luck: '幸运技能', forgiveness: '容错技能' };
+    const titles = { time: '时间技能 · 限时', combo: '连击技能', assist: '辅助技能', luck: '幸运技能 · 限时', forgiveness: '容错技能 · 限时' };
     // The standalone shop uses the same item rows and controls as the skills panel.
     const products = this.shopProducts || [];
     const data = this.showShop ? [] : this.skillsData || [];
     const scroll = this.showShop ? this.shopScrollOffset : this.skillScrollOffset;
     const sections = [
-      ['一次性道具', products.filter(p => p.id !== 'reset_game'), true],
-      ...Array.from(data, ([category, skills]) => [titles[category] || category, skills, false]),
-      ['特殊', products.filter(p => p.id === 'reset_game'), true]
+      ['提示道具   ·   库存 ' + this.hintCount, products, true],
+      ...Array.from(data, ([category, skills]) => [titles[category] || category, skills, false])
     ];
     const rows = [];
     const left = x + 12;
@@ -1974,15 +2108,16 @@ export default class UI {
       rows.push({ heading, y: top + offset - scroll, h: header });
       offset += header;
       for (const item of items) {
+        const rowHeight = itemHeight + (item.note ? 20 : 0);
         const rowY = top + offset - scroll;
         const button = {
           id: (product ? 'shop_buy_' : 'skill_unlock_') + item.id,
-          x: left + w - actionWidth - 10, y: rowY + itemHeight / 2 - 22,
+          x: left + w - actionWidth - 10, y: rowY + rowHeight / 2 - 22,
           width: actionWidth, height: 44
         };
-        const enabled = product ? this.coins >= item.price : item.canUnlock && !item.isUnlocked && this.coins >= (item.cost || 0);
-        rows.push({ item, product, button, enabled, x: left, y: rowY, w, h: itemHeight });
-        offset += itemHeight + 10;
+        const enabled = product ? this.coins >= item.price : item.switchable || item.canUnlock && !item.isUnlocked && this.coins >= (item.cost || 0);
+        rows.push({ item, product, button, enabled, x: left, y: rowY, w, h: rowHeight });
+        offset += rowHeight + 10;
       }
     }
     return { panel, rows, top, bottom, maxScroll: Math.max(0, offset - (bottom - top)) };
@@ -1992,7 +2127,8 @@ export default class UI {
     const { panel, rows, top, bottom } = this.getSkillsLayout();
     const symbols = { time: 'timed', combo: 'lightning', forgiveness: 'heart', assist: 'memory', luck: 'trophy' };
     this.drawPanel(ctx, panel, this.showShop ? '商店' : '技能', this.showShop ? 'hint' : 'lightning');
-    this.drawCoins(ctx, this.width / 2 - 54, panel.button.y - 26, 108);
+    label(ctx, '记忆接力不使用技能和道具', this.width / 2, panel.y + (panel.mobile ? 64 : 70), 12, muted);
+    this.drawCoins(ctx, this.width / 2 - 48, panel.button.y - 26, 105);
     ctx.save();
     ctx.beginPath();
     ctx.rect(panel.x, top, panel.width, bottom - top);
@@ -2008,30 +2144,37 @@ export default class UI {
         ctx.fillText(heading, panel.x + 17, y + h / 2);
         continue;
       }
-      const danger = item.id === 'reset_game';
-      pill(ctx, x, y, w, h, 15, danger ? '#FFF2F4' : item.isUnlocked ? '#E7F9F2' : cloud);
-      const name = product ? (danger ? 'refresh' : 'hint') : symbols[item.category] || 'trophy';
+      pill(ctx, x, y, w, h, 15, item.isUnlocked && item.active ? '#E7F9F2' : cloud);
+      const name = product ? 'hint' : symbols[item.category] || 'trophy';
       const cy = y + h / 2;
-      icon(ctx, name, x + 25, cy, 26, danger || name === 'heart' ? '#E94968' : this.activeMode.color);
+      icon(ctx, name, x + 25, cy, 26, name === 'heart' ? '#E94968' : this.activeMode.color);
       const left = x + 47;
       const space = button.x - left - 4;
       ctx.font = 'bold 16px Arial, sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = danger ? '#B62941' : ink;
-      ctx.fillText(item.name, left, cy - 22, space);
+      ctx.fillStyle = ink;
+      ctx.fillText(item.name, left, cy - (item.note ? 33 : 22), space);
       ctx.font = '13px Arial, sans-serif';
       ctx.fillStyle = muted;
-      ctx.fillText(item.description || '', left, cy + 1, space);
-      icon(ctx, 'coin', left + 8, cy + 23, 17);
+      ctx.fillText(item.description || '', left, cy + (item.note ? -11 : 1), space);
+      if (item.note) ctx.fillText(item.note, left, cy + 8, space);
+      const priceY = cy + (item.note ? 32 : 23);
+      if (!item.isUnlocked) icon(ctx, 'coin', left + 8, priceY, 17);
       ctx.font = 'bold 14px Arial, sans-serif';
       ctx.fillStyle = ink;
-      ctx.fillText(String(product ? item.price : item.cost), left + 21, cy + 24, space - 21);
-      if (enabled) {
+      if (item.isUnlocked) {
+        ctx.fillStyle = muted;
+        ctx.fillText(item.switchable ? (item.active ? '已启用' : '已关闭') : '已升级', left, priceY, space);
+      } else ctx.fillText(String(product ? item.price : item.cost), left + 21, priceY, space - 21);
+      if (item.switchable) {
+        const cx = button.x + button.width / 2;
+        pill(ctx, cx - 25, cy - 15, 50, 30, 15, item.active ? '#008269' : '#98A1B7');
+        oval(ctx, cx + (item.active ? 10 : -10), cy, 11, 11, white);
+      } else if (enabled) {
         const by = buttonFace(ctx, button.x, button.y, button.width, button.height,
-          danger ? white : this.activeMode.color, this.isPressed(button), 22);
-        label(ctx, product ? (danger ? '查看' : '购买') : '解锁', button.x + button.width / 2, by,
-          15, danger ? '#AC283F' : 'white');
+          this.activeMode.color, this.isPressed(button), 22);
+        label(ctx, product ? '购买' : '解锁', button.x + button.width / 2, by, 15, white);
       } else {
         const prerequisite = item.prerequisite && this.skillsData.get(item.category)?.find(s => s.id === item.prerequisite);
         const reason = item.isUnlocked ? '已解锁' : prerequisite && !prerequisite.isUnlocked ? '需前置' : '金币不足';
@@ -2152,6 +2295,18 @@ export default class UI {
     }
   }
 
+  showSettings() {
+    this.showModalDialog('settings', '游戏设置', '音效和本地游戏数据', [
+      { id: 'sound', text: this.soundEnabled ? '关闭音效' : '开启音效', action: () => {
+        this.soundEnabled = !this.soundEnabled;
+        this.onSoundChange?.(this.soundEnabled);
+        this.hideModalImmediate();
+      } },
+      { id: 'cancel', text: '返回', action: () => this.hideModalImmediate() },
+      { id: 'reset', text: '重置游戏数据', action: () => this.onResetRequest?.() }
+    ]);
+  }
+
   handleSkillsClick(x, y) {
     if (!this.showSkills && !this.showShop) return false;
     const { panel, rows, top, bottom } = this.getSkillsLayout();
@@ -2160,12 +2315,13 @@ export default class UI {
     if (!close && !row) return true;
     this.clickedButton = close ? panel.button.id : row.button.id;
     // Purchases play a single confirmation once the result is known.
-    this.playClickFeedback(close ? 'panel_close' : row.item.id === 'reset_game' ? 'tap' : false);
+    this.playClickFeedback(close ? 'panel_close' : row.item.switchable ? 'tab' : false);
     setTimeout(() => {
       this.clickedButton = null;
       if (close && this.showShop) this.closeShop();
       else if (close) this.closeSkills();
       else if (row.product) this.onShopBuy?.(row.item);
+      else if (row.item.switchable) this.onSkillToggle?.(row.item.id);
       else this.onSkillUnlock?.(row.item.id);
     }, 150);
     return true;

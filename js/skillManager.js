@@ -1,399 +1,122 @@
+import { readStorage, writeStorage } from './storage.js';
+
+// Keep the original purchase IDs. Each family has one switch and one active tier.
+const families = [
+  ['time_control', '时间掌控', 'time', [1000, 2000], [2, 5], n => '开局增加 ' + n + ' 秒'],
+  ['time_reward', '时间奖励', 'time', [1500, 3000], [2, 4], n => '剩余不足 5 秒，点对额外 +' + n + ' 秒'],
+  ['combo_boost', '连击增益', 'combo', [1200, 2200, 3600], [2200, 2400, 2600], n => '连击间隔延长到 ' + n / 1000 + ' 秒'],
+  ['combo_coin', '连击金币', 'combo', [800, 1500, 2400], [30, 60, 100], n => '每 5 连击 +' + n + ' 金币，通关结算'],
+  ['eagle_eye', '鹰眼', 'assist', [5500], [1], () => '卡住 5 秒后，提示目标所在区域'],
+  ['lucky_star', '幸运之星', 'luck', [1000, 2000, 3500], [0.02, 0.04, 0.06], n => '限时点对有 ' + Math.round(n * 100) + '% 概率获得奖励'],
+  ['forgiveness', '宽容之心', 'forgiveness', [1000, 2200, 3800], [4, 3, 2], n => '点错最多扣 ' + n + ' 秒']
+];
+
+const notes = {
+  time_reward: '每局最多 2 次',
+  combo_coin: '第 2 关限 1 次，百格限 3 次',
+  eagle_eye: '持续 2 秒，每局最多 3 次',
+  lucky_star: '提示每局最多掉落 1 个'
+};
+
 export default class SkillManager {
   constructor() {
     this.skills = new Map();
-    this.unlockedSkills = new Set();
     this.coinManager = null;
-    this.initSkills();
-    this.loadProgress();
-  }
-
-  initSkills() {
-    this.skills.set('time_control_1', {
-      id: 'time_control_1',
-      name: '时间掌控 I',
-      category: 'time',
-      description: '初始时间+2秒',
-      effect: { type: 'initial_time', value: 2 },
-      maxLevel: 2,
-      currentLevel: 0,
-      cost: 1000,
-      prerequisite: null,
-      icon: '⏱'
-    });
-
-    this.skills.set('time_control_2', {
-      id: 'time_control_2',
-      name: '时间掌控 II',
-      category: 'time',
-      description: '初始时间+5秒',
-      effect: { type: 'initial_time', value: 5 },
-      maxLevel: 2,
-      currentLevel: 0,
-      cost: 2000,
-      prerequisite: 'time_control_1',
-      icon: '⏱'
-    });
-
-    this.skills.set('time_reward_1', {
-      id: 'time_reward_1',
-      name: '时间奖励 I',
-      category: 'time',
-      description: '正确点击+1秒',
-      effect: { type: 'time_bonus', value: 1 },
-      maxLevel: 2,
-      currentLevel: 0,
-      cost: 1000,
-      prerequisite: null,
-      icon: '⏰'
-    });
-
-    this.skills.set('time_reward_2', {
-      id: 'time_reward_2',
-      name: '时间奖励 II',
-      category: 'time',
-      description: '正确点击+2秒',
-      effect: { type: 'time_bonus', value: 2 },
-      maxLevel: 2,
-      currentLevel: 0,
-      cost: 2000,
-      prerequisite: 'time_reward_1',
-      icon: '⏰'
-    });
-
-    this.skills.set('combo_boost_1', {
-      id: 'combo_boost_1',
-      name: '连击增益 I',
-      category: 'combo',
-      description: '3连击后，每多一次连击额外+1秒（递增）',
-      effect: { type: 'combo_bonus', value: 1 },
-      maxLevel: 1,
-      currentLevel: 0,
-      cost: 1000,
-      prerequisite: null,
-      icon: '🔥'
-    });
-
-    this.skills.set('combo_boost_2', {
-      id: 'combo_boost_2',
-      name: '连击增益 II',
-      category: 'combo',
-      description: '3连击后，每多一次连击额外+3秒（递增）',
-      effect: { type: 'combo_bonus', value: 3 },
-      maxLevel: 1,
-      currentLevel: 0,
-      cost: 1500,
-      prerequisite: 'combo_boost_1',
-      icon: '🔥'
-    });
-
-    this.skills.set('combo_boost_3', {
-      id: 'combo_boost_3',
-      name: '连击增益 III',
-      category: 'combo',
-      description: '3连击后，每多一次连击额外+5秒（递增）',
-      effect: { type: 'combo_bonus', value: 5 },
-      maxLevel: 1,
-      currentLevel: 0,
-      cost: 2500,
-      prerequisite: 'combo_boost_2',
-      icon: '🔥'
-    });
-
-    this.skills.set('combo_coin_1', {
-      id: 'combo_coin_1',
-      name: '连击金币 I',
-      category: 'combo',
-      description: '3连击后，每次连击获得10金币',
-      effect: { type: 'combo_coin', value: 10 },
-      maxLevel: 1,
-      currentLevel: 0,
-      cost: 1000,
-      prerequisite: null,
-      icon: '💰'
-    });
-
-    this.skills.set('combo_coin_2', {
-      id: 'combo_coin_2',
-      name: '连击金币 II',
-      category: 'combo',
-      description: '3连击后，每次连击获得30金币',
-      effect: { type: 'combo_coin', value: 30 },
-      maxLevel: 1,
-      currentLevel: 0,
-      cost: 1500,
-      prerequisite: 'combo_coin_1',
-      icon: '💰'
-    });
-
-    this.skills.set('combo_coin_3', {
-      id: 'combo_coin_3',
-      name: '连击金币 III',
-      category: 'combo',
-      description: '3连击后，每次连击获得50金币',
-      effect: { type: 'combo_coin', value: 50 },
-      maxLevel: 1,
-      currentLevel: 0,
-      cost: 2500,
-      prerequisite: 'combo_coin_2',
-      icon: '💰'
-    });
-
-    this.skills.set('eagle_eye', {
-      id: 'eagle_eye',
-      name: '鹰眼',
-      category: 'assist',
-      description: '点击数字3秒后高亮下一个数字',
-      effect: { type: 'eagle_eye', value: 1 },
-      maxLevel: 1,
-      currentLevel: 0,
-      cost: 10000,
-      prerequisite: null,
-      icon: '👁'
-    });
-
-    // 幸运之星技能
-    this.skills.set('lucky_star_1', {
-      id: 'lucky_star_1',
-      name: '幸运之星 I',
-      category: 'luck',
-      description: '奖励触发概率+5%',
-      effect: { type: 'lucky_bonus', value: 0.05 },
-      maxLevel: 1,
-      currentLevel: 0,
-      cost: 500,
-      prerequisite: null,
-      icon: '⭐'
-    });
-
-    this.skills.set('lucky_star_2', {
-      id: 'lucky_star_2',
-      name: '幸运之星 II',
-      category: 'luck',
-      description: '奖励触发概率+10%',
-      effect: { type: 'lucky_bonus', value: 0.10 },
-      maxLevel: 1,
-      currentLevel: 0,
-      cost: 1000,
-      prerequisite: 'lucky_star_1',
-      icon: '⭐'
-    });
-
-    this.skills.set('lucky_star_3', {
-      id: 'lucky_star_3',
-      name: '幸运之星 III',
-      category: 'luck',
-      description: '奖励触发概率+20%',
-      effect: { type: 'lucky_bonus', value: 0.20 },
-      maxLevel: 1,
-      currentLevel: 0,
-      cost: 2000,
-      prerequisite: 'lucky_star_2',
-      icon: '⭐'
-    });
-
-    this.skills.set('forgiveness_1', {
-      id: 'forgiveness_1',
-      name: '宽容之心 I',
-      category: 'forgiveness',
-      description: '点错扣除时间减少至3秒',
-      effect: { type: 'error_penalty', value: 3 },
-      maxLevel: 1,
-      currentLevel: 0,
-      cost: 1500,
-      prerequisite: null,
-      icon: '🛡'
-    });
-
-    this.skills.set('forgiveness_2', {
-      id: 'forgiveness_2',
-      name: '宽容之心 II',
-      category: 'forgiveness',
-      description: '点错扣除时间减少至1秒',
-      effect: { type: 'error_penalty', value: 1 },
-      maxLevel: 1,
-      currentLevel: 0,
-      cost: 3000,
-      prerequisite: 'forgiveness_1',
-      icon: '🛡'
-    });
-
-    this.skills.set('forgiveness_3', {
-      id: 'forgiveness_3',
-      name: '宽容之心 III',
-      category: 'forgiveness',
-      description: '点错不扣时间',
-      effect: { type: 'error_penalty', value: 0 },
-      maxLevel: 1,
-      currentLevel: 0,
-      cost: 5000,
-      prerequisite: 'forgiveness_2',
-      icon: '🛡'
-    });
-  }
-
-  canUnlock(skillId) {
-    const skill = this.skills.get(skillId);
-    if (!skill) return false;
-
-    if (this.unlockedSkills.has(skillId)) return false;
-    if (skill.currentLevel >= skill.maxLevel) return false;
-    if (!this.coinManager || !this.coinManager.hasEnoughCoins(skill.cost)) return false;
-    if (skill.prerequisite && !this.unlockedSkills.has(skill.prerequisite)) return false;
-
-    return true;
-  }
-
-  unlockSkill(skillId) {
-    if (!this.canUnlock(skillId)) return false;
-
-    const skill = this.skills.get(skillId);
-    const spent = this.coinManager.spendCoins(skill.cost);
-    if (!spent) return false;
-    
-    skill.currentLevel++;
-    this.unlockedSkills.add(skillId);
-
-    this.saveProgress();
-    return true;
-  }
-
-  isUnlocked(skillId) {
-    return this.unlockedSkills.has(skillId);
-  }
-
-  getSkill(skillId) {
-    return this.skills.get(skillId);
-  }
-
-  getAllSkills() {
-    return Array.from(this.skills.values());
-  }
-
-  getSkillsByCategory(category) {
-    return this.getAllSkills().filter(skill => skill.category === category);
-  }
-
-  getSkillProgress() {
-    const skillsByCategory = new Map();
-    const categories = ['time', 'combo', 'assist', 'luck', 'forgiveness'];
-
-    for (const category of categories) {
-      const categorySkills = this.getSkillsByCategory(category).map(skill => {
-        const skillData = this.skills.get(skill.id);
-        return {
-          id: skillData.id,
-          name: skillData.name,
-          category: skillData.category,
-          description: skillData.description,
-          effect: skillData.effect,
-          maxLevel: skillData.maxLevel,
-          currentLevel: skillData.currentLevel,
-          cost: skillData.cost,
-          prerequisite: skillData.prerequisite,
-          icon: skillData.icon,
-          canUnlock: this.canUnlock(skill.id),
-          isUnlocked: this.isUnlocked(skill.id)
-        };
+    for (const [family, title, category, prices, values, describe] of families) {
+      let prerequisite = null;
+      prices.forEach((cost, i) => {
+        const tier = prices.length === 1 ? '' : [' I', ' II', ' III'][i];
+        const id = tier ? family + '_' + (i + 1) : family;
+        this.skills.set(id, {
+          id, family, category, cost, prerequisite, name: title + tier,
+          value: values[i], description: describe(values[i]), note: notes[family]
+        });
+        prerequisite = id;
       });
-      skillsByCategory.set(category, categorySkills);
     }
-
-    return skillsByCategory;
+    const data = readStorage('skill_progress', {});
+    this.unlockedSkills = new Set(Array.isArray(data.unlockedSkills) ? data.unlockedSkills : []);
+    this.disabled = new Set(Array.isArray(data.disabled) ? data.disabled : []);
   }
 
   setCoinManager(coinManager) {
     this.coinManager = coinManager;
   }
 
-  getSkillEffect(type) {
-    let totalEffect = 0;
+  getSkill(id) {
+    return this.skills.get(id);
+  }
 
-    for (const skillId of this.unlockedSkills) {
-      const skill = this.skills.get(skillId);
-      if (skill && skill.effect.type === type) {
-        totalEffect = Math.max(totalEffect, skill.effect.value);
-      }
+  getAllSkills() {
+    return Array.from(this.skills.values());
+  }
+
+  isUnlocked(id) {
+    return this.unlockedSkills.has(id);
+  }
+
+  canUnlock(id) {
+    const skill = this.skills.get(id);
+    return !!skill && !this.isUnlocked(id) &&
+      (!skill.prerequisite || this.isUnlocked(skill.prerequisite)) &&
+      !!this.coinManager?.hasEnoughCoins(skill.cost);
+  }
+
+  unlockSkill(id) {
+    if (!this.canUnlock(id) || !this.coinManager.spendCoins(this.getSkill(id).cost)) return false;
+    this.unlockedSkills.add(id);
+    this.saveProgress();
+    return true;
+  }
+
+  highest(family) {
+    let highest;
+    for (const skill of this.skills.values()) {
+      if (skill.family === family && this.isUnlocked(skill.id)) highest = skill;
     }
-
-    return totalEffect;
+    return highest;
   }
 
-  getInitialTimeBonus() {
-    return this.getSkillEffect('initial_time');
+  toggle(id) {
+    const family = this.getSkill(id)?.family;
+    if (!this.isUnlocked(id) || !family) return;
+    if (this.disabled.has(family)) this.disabled.delete(family);
+    else this.disabled.add(family);
+    this.saveProgress();
   }
 
-  getTimeBonusPerClick() {
-    return this.getSkillEffect('time_bonus');
+  effect(family) {
+    return this.disabled.has(family) ? 0 : this.highest(family)?.value || 0;
   }
 
-  getComboBonus() {
-    return this.getSkillEffect('combo_bonus');
-  }
-
-  getComboCoinBonus() {
-    return this.getSkillEffect('combo_coin');
-  }
-
-  getLuckyBonus() {
-    return this.getSkillEffect('lucky_bonus');
-  }
-
-  getErrorTimePenalty() {
-    let minPenalty = null;
-    for (const skillId of this.unlockedSkills) {
-      const skill = this.skills.get(skillId);
-      if (skill && skill.effect.type === 'error_penalty') {
-        if (minPenalty === null || skill.effect.value < minPenalty) {
-          minPenalty = skill.effect.value;
-        }
-      }
+  getSkillProgress() {
+    const groups = new Map();
+    for (const skill of this.skills.values()) {
+      if (!groups.has(skill.category)) groups.set(skill.category, []);
+      groups.get(skill.category).push({
+        ...skill, canUnlock: this.canUnlock(skill.id), isUnlocked: this.isUnlocked(skill.id),
+        switchable: this.highest(skill.family) === skill, active: !this.disabled.has(skill.family)
+      });
     }
-    return minPenalty;
+    return groups;
   }
+
+  getInitialTimeBonus() { return this.effect('time_control'); }
+  getTimeBonusPerClick() { return this.effect('time_reward'); }
+  getComboInterval() { return this.effect('combo_boost') || 2000; }
+  getComboCoinBonus() { return this.effect('combo_coin'); }
+  getLuckyBonus() { return this.effect('lucky_star'); }
+  getErrorTimePenalty() { return this.effect('forgiveness') || null; }
 
   saveProgress() {
-    if (typeof wx === 'undefined' || !wx.setStorageSync) return;
-
-    try {
-      const data = {
-        unlockedSkills: Array.from(this.unlockedSkills),
-        skillLevels: Array.from(this.skills.entries()).map(([id, skill]) => ({
-          id,
-          currentLevel: skill.currentLevel
-        }))
-      };
-      wx.setStorageSync('skill_progress', JSON.stringify(data));
-    } catch (error) {
-    }
-  }
-
-  loadProgress() {
-    if (typeof wx === 'undefined' || !wx.getStorageSync) return;
-
-    try {
-      const data = wx.getStorageSync('skill_progress');
-      if (data) {
-        const parsed = JSON.parse(data);
-        this.unlockedSkills = new Set(parsed.unlockedSkills || []);
-
-        if (parsed.skillLevels) {
-          for (const levelData of parsed.skillLevels) {
-            const skill = this.skills.get(levelData.id);
-            if (skill) {
-              skill.currentLevel = levelData.currentLevel || 0;
-            }
-          }
-        }
-      }
-    } catch (error) {
-    }
+    writeStorage('skill_progress', {
+      unlockedSkills: Array.from(this.unlockedSkills), disabled: Array.from(this.disabled)
+    });
   }
 
   reset() {
     this.unlockedSkills.clear();
-    this.skills.forEach(skill => {
-      skill.currentLevel = 0;
-    });
+    this.disabled.clear();
     this.saveProgress();
   }
 }

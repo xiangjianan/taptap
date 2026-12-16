@@ -51,7 +51,6 @@ export default class Polygon {
     this.originalColor = color;
     this.isClicked = false;
     this.isHighlighted = false;
-    this.isEagleEyeHighlighted = false;
     this.isError = false;
     this.errorAlpha = 0;
     this.scale = 1;
@@ -62,12 +61,15 @@ export default class Polygon {
     this.isHinted = false;
     this.hintPulse = 0;
     this.hintGlowIntensity = 0;
-    this.eagleEyePulse = 0;
-    this.eagleEyeGlowIntensity = 0;
     
     // 缓存计算结果
     this._center = null;
     this._area = null;
+  }
+
+  setNumber(number) {
+    this.number = number;
+    this._tile = null; // Text bounds depend on the number of digits.
   }
 
   getCenter() {
@@ -172,19 +174,6 @@ export default class Polygon {
     this.targetScale = 1;
   }
 
-  setEagleEyeHighlight(enabled) {
-    this.isEagleEyeHighlighted = enabled;
-    if (enabled) {
-      this.targetScale = 1.08;
-      this.eagleEyePulse = 0;
-      this.eagleEyeGlowIntensity = 0;
-    } else {
-      this.targetScale = 1;
-      this.eagleEyePulse = 0;
-      this.eagleEyeGlowIntensity = 0;
-    }
-  }
-
   playSuccess() {
     this.successTime = 0;
     this.isError = false;
@@ -237,14 +226,6 @@ export default class Polygon {
       this.hintPulse = 0;
       this.hintGlowIntensity = 0;
     }
-
-    if (this.isEagleEyeHighlighted) {
-      this.eagleEyePulse += dt * 4.8;
-      this.eagleEyeGlowIntensity = 0.5 + Math.sin(this.eagleEyePulse) * 0.5;
-    } else {
-      this.eagleEyePulse = 0;
-      this.eagleEyeGlowIntensity = 0;
-    }
   }
 
   getTransform() {
@@ -267,7 +248,7 @@ export default class Polygon {
     ctx.closePath();
   }
 
-  renderShape(ctx, appearance = null) {
+  renderShape(ctx, appearance = null, marked = this.isClicked) {
     const scheme = getCachedScheme();
     const stateColors = cachedStateColors;
     
@@ -282,9 +263,9 @@ export default class Polygon {
     ctx.translate(-center.x, -center.y);
 
     const index = (this.number - 1) % scheme.numberColors.length;
-    const hinted = !appearance && (this.isHinted || this.isEagleEyeHighlighted || this.isHighlighted);
+    const hinted = !appearance && (this.isHinted || this.isHighlighted);
     this.traceTile(ctx);
-    if (this.isClicked) ctx.fillStyle = stateColors.clicked;
+    if (marked) ctx.fillStyle = stateColors.clicked;
     else if (appearance) ctx.fillStyle = appearance.cell;
     else if (hinted) ctx.fillStyle = scheme.secondary;
     else ctx.fillStyle = scheme.numberFaces[index];
@@ -294,7 +275,7 @@ export default class Polygon {
       ctx.fill();
     }
     if (hinted) {
-      const intensity = this.reducedMotion ? 1 : Math.max(this.hintGlowIntensity, this.eagleEyeGlowIntensity);
+      const intensity = this.reducedMotion ? 1 : this.hintGlowIntensity;
       ctx.strokeStyle = scheme.primary;
       ctx.lineWidth = 1.5 + intensity * 2;
       ctx.stroke();
@@ -331,7 +312,7 @@ export default class Polygon {
     ctx.restore();
   }
 
-  renderText(ctx, dense = false) {
+  renderText(ctx, dense = false, marked = this.isClicked) {
     const { x, y } = this.getCenter();
     const tile = this.getTile();
     const font = dense ? Math.min(tile.font, 22) : tile.font;
@@ -342,8 +323,8 @@ export default class Polygon {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const colors = getCachedScheme().numberColors;
-    ctx.fillStyle = this.isClicked ? '#073B31' : dense ? colors[(this.number - 1) % colors.length] : getCachedScheme().text;
-    if (!this.isClicked && (this.isHinted || this.isEagleEyeHighlighted)) ctx.fillStyle = '#0A4038';
+    ctx.fillStyle = marked ? '#073B31' : dense ? colors[(this.number - 1) % colors.length] : getCachedScheme().text;
+    if (!marked && this.isHinted) ctx.fillStyle = '#0A4038';
     ctx.fillText(String(this.number), 0, 0.04 * font, tile.maxWidth);
     ctx.restore();
   }

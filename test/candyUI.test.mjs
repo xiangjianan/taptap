@@ -1,6 +1,7 @@
 /** Run: node test/candyUI.test.mjs */
 import assert from 'node:assert/strict';
 import GameManager from '../js/gameManager.js';
+import ScoreManager from '../js/scoreManager.js';
 import UI from '../js/ui.js';
 import BubbleGenerator from '../js/bubbleGenerator.js';
 import { getColorScheme } from '../js/constants/colors.js';
@@ -46,9 +47,20 @@ for (const [w, h, top, bottom] of [[320, 568, 64, 0], [375, 812, 0, 0], [393, 85
     const { coinX, coinWidth, soundX, toolbarY } = ui.getMenuLayout();
     assert.deepEqual(center(ui.soundButton), [soundX, toolbarY]);
     assert.equal(ui.soundButton.x, coinX + coinWidth + 4);
-    assert.ok(ui.soundButton.x + ui.soundButton.width <= w - 104 - 48);
+    assert.ok(ui.soundButton.x + ui.soundButton.width < ui.settingsButton.x);
+    assert.ok(ui.settingsButton.x + ui.settingsButton.width <= w - 104);
+    assert.equal(center(ui.settingsButton)[1], toolbarY);
   }
   const sound = center(ui.soundButton);
+  const settings = center(ui.settingsButton);
+  ui.beginHomePress(...settings);
+  ui.releaseHomePress(...sound);
+  assert.equal(ui.showModal, false);
+  ui.beginHomePress(...settings);
+  ui.releaseHomePress(...settings);
+  assert.equal(ui.showModal, true);
+  assert.equal(ui.modalType, 'settings');
+  ui.hideModalImmediate();
   assert.ok(ui.soundButton.width >= 44 && ui.soundButton.height >= 44);
   assert.ok(sound[0] <= w - 22 && sound[1] >= 22);
   if (area.menuButton) assert.ok(sound[0] + 22 <= w - 104);
@@ -219,3 +231,15 @@ assert.deepEqual(renderRewards(0.1, 100).filter(s => s.startsWith('金币 +')), 
 lucky.initGame();
 assert.ok(!renderRewards(0.1).includes('幸运之星'));
 console.log('Lucky star: immediate rewards, pause, dense boards and restart passed');
+
+const scores = new ScoreManager();
+scores.recordScore(3, 20, 90);
+const recordUI = new UI(393, 852);
+recordUI.roundStats = {
+  found: 25, total: 100, time: 100.17, errors: 0, maxCombo: 5,
+  result: scores.recordScore(3, 25, 100.17)
+};
+assert.equal(scores.getHighScore(3).score, 25);
+const recordContext = context();
+recordUI.renderResult(recordContext, false, false);
+assert.ok(recordContext.labels.includes('新纪录！找到 25 个，比原纪录多 5 个'));

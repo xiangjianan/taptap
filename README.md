@@ -9,19 +9,26 @@
 
 # Find Numbers Game (数一数噻)
 
-A WeChat Mini Game where you tap numbered polygons in order, starting with 1. Race the clock, play at your own pace, or try to remember where the numbers were.
+A WeChat Mini Game where you find target numbers on a board of polygons. Race the clock, play at your own pace, or try to remember where the numbers were.
 
 <div align="left"><img src="image/wechat.jpg" width="50%" alt="Scan QR code with WeChat to play"></div>
 
 ## 🎮 How to Play
 
-Choose a mode on the home screen and tap the orange button. Each game generates a fresh board. Listen for sounds on taps and level completion. WeChat saves your scores locally.
+Start the next level from the home screen or replay a cleared level from the map. Every run generates a fresh board. The footer shows the next target. Progress, records, skills and inventory are stored on the device.
 
 | Mode | Rules |
 | --- | --- |
-| Timed | Start with 10 seconds. By default, a correct tap adds 5 seconds and a mistake costs 5 seconds. Find 10 numbers in level 1 and 100 in level 2. |
-| Free play | Play the same levels without a countdown. The footer shows your next target. Check your best combo and mistakes after each level. |
+| Timed | Start with 15 seconds. Each correct tap adds 5 seconds up to 30 in levels 1–4, then 4 seconds up to 25 in levels 5–8. Mistakes cost 3 seconds in level 1, 4 in level 2 and 5 thereafter. |
+| Free play | No countdown. Each mode has its own map, unlocks, stars, clear rewards and scores. Coins, skills and inventory are shared. |
 | Memory Relay | Study the board. Tap 1 to hide the other numbers, then tap 2, 3 and so on from memory. There are seven rounds, starting with four numbers and ending with ten. |
+
+### Levels and rewards
+
+- Find 10, 35 and 100 numbers in the first three levels. Cleared marks fade in level 4. Count backwards in level 5 and alternate from both ends in level 6. Level 7 shuffles the remaining numbers after every 20 finds. Level 8 combines alternating targets with fading marks.
+- Clear a level for one star, make no mistakes for two, and do both without manual hints for three. Each map displays its own best rating. The second and third stars pay 200 and 500 coins once. Collecting all 24 pays another 2,000.
+- Buy hints or unlock and toggle skills under Skills. Use up to one hint in level 1, two in level 2 and three thereafter. Eagle Eye highlights a region without spending a hint. Combo coins are paid on completion, up to zero, one and three times respectively.
+- Previous 100-number clears unlock level 4. Unmarked clears go to the last selected mode, defaulting to Timed. Previous 50-cell scores are archived separately. Their stars carry over, while the 35-cell board has its own records.
 
 ### Memory Relay
 
@@ -140,28 +147,9 @@ Main configuration items:
 
 ## 🎨 Customization
 
-### Modify level configuration
+### Levels and skills
 
-Edit `levelConfig` in `js/ui.js`:
-
-```javascript
-this.levelConfig = {
-  1: { count: 10, name: 'Level 1' },
-  2: { count: 100, name: 'Level 2' },
-  // add more levels...
-  3: { count: 50, name: 'Level 3' }
-};
-```
-
-### Modify time settings
-
-Edit the time parameters in `js/gameManager.js`:
-
-```javascript
-this.timeLeft = 10.0;      // initial time
-this.initialTime = 10.0;    // initial time
-this.timeBonus = 5.0;     // time bonus/penalty
-```
+Edit `js/levels.js` for progression, rules, timers, hint limits and payouts. The map is drawn by `js/levelMap.js`. Edit `js/skillManager.js` and `js/shopManager.js` for skills and item prices.
 
 ### Modify the color scheme
 
@@ -169,9 +157,9 @@ Edit `COLOR_SCHEME` in `js/constants/colors.js`. Use `MEMORY_COVER` and `MEMORY_
 
 ## 📝 Roadmap
 
-- [ ] Add more levels
+- [x] Add an eight-level campaign map
 - [ ] Implement a leaderboard
-- [ ] Add an achievement system
+- [x] Add an achievement system
 - [ ] Support custom difficulty
 - [ ] Add theme switching
 - [ ] Performance optimization

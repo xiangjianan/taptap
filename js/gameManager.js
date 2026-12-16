@@ -1,3 +1,4 @@
+import { LEVELS, targetNumber } from './levels.js';
 import BubbleGenerator from './bubbleGenerator.js';
 import MemoryRelay, { RELAY_TOTAL } from './memoryRelay.js';
 import ComboManager from './comboManager.js';
@@ -32,9 +33,9 @@ export default class GameManager {
     this.onComboBreak = null;
     this.onEggTriggered = null;
 
-    this.timeLeft = 10.0;
-    this.initialTime = 10.0;
-    this.timeBonus = 5.0;
+    this.level = LEVELS[0];
+    this.found = 0;
+    this.timeLeft = this.level.initial;
     this.timerInterval = null;
     this.clickCount = 0;
     this.errorCount = 0;
@@ -47,26 +48,21 @@ export default class GameManager {
     this.skillManager = null;
     this.coinManager = null;
     this.rewardManager = null;
-    this.eagleEyeTimeoutId = null;
+    this.eye = null;
     this.onRewardTriggered = null;
     this.onMilestone = null;
 
     this.setupComboCallbacks();
-    this.eggManager.init();
   }
 
   setupComboCallbacks() {
     this.comboManager.onComboUpdate = (count, level) => {
-      if (this.gameMode === 'timed' && count > 3) {
-        const timeReward = this.getTimeReward(count);
-        this.timeLeft += timeReward;
+      let coinBonus = 0;
+      if (count && count % 5 === 0 && this.comboAwards < this.level.comboAwards) {
+        coinBonus = this.skillManager?.getComboCoinBonus() || 0;
+        this.comboCoins += coinBonus;
+        this.comboAwards++;
       }
-
-      const coinBonus = this.skillManager ? this.skillManager.getComboCoinBonus() : 0;
-      if (coinBonus > 0 && count > 3) {
-        this.coinManager.addCoins(coinBonus, 'combo');
-      }
-
       if (this.onComboUpdate) {
         this.onComboUpdate(count, level, coinBonus, this._lastClickCenter);
       }
@@ -87,17 +83,16 @@ export default class GameManager {
 
   loadBoard(count) {
     this.polygons = this.generator.generatePolygons(count, 'normal');
-    this.currentNumber = 1;
+    this.found = 0;
     this.totalNumbers = this.polygons.length;
+    this.currentNumber = targetNumber(this.level, 0, this.totalNumbers);
     this.tapEffects.reset();
   }
 
   clearRoundTimers() {
     this.stopTimer();
-    clearTimeout(this.eagleEyeTimeoutId);
-    this.eagleEyeTimeoutId = null;
-    clearTimeout(this.completionTimeoutId);
-    this.completionTimeoutId = null;
+    this.eye = null;
+    this.shuffle = null;
     this.comboManager.reset();
   }
 
@@ -105,7 +100,15 @@ export default class GameManager {
     this.clearRoundTimers();
     this.memory = gameMode === 'memory' ? new MemoryRelay() : null;
     this.polygonCount = this.memory ? this.memory.size : count;
-    this.currentLevel = level;
+    this.currentLevel = this.memory ? 1 : level;
+    this.level = LEVELS[this.currentLevel - 1];
+    this.hintsUsed = 0;
+    this.hintDropped = false;
+    this.comboCoins = 0;
+    this.comboAwards = 0;
+    this.rescues = 0;
+    this.eyeUses = 0;
+    this.reveal = 0;
     this.gameMode = gameMode;
     this.isPaused = false;
     this.pauseStartTime = 0;
@@ -113,7 +116,7 @@ export default class GameManager {
     this.gameState = 'playing';
     this.startTime = Date.now();
     this.totalPausedDuration = 0;
-    this.timeLeft = this.initialTime;
+    this.timeLeft = this.level.initial;
     this.clickCount = 0;
     this.errorCount = 0;
     this.hintCount = this.itemManager ? this.itemManager.getItemCount('hint') : 0;
@@ -122,6 +125,7 @@ export default class GameManager {
     this.eggManager.resetSequence();
     if (this.memory) return;
 
+    this.comboManager.setTimeLimit(this.skillManager?.getComboInterval?.() || 2000);
     this.scheduleEagleEye();
     if (this.gameMode === 'timed') {
       if (this.skillManager) this.timeLeft += this.skillManager.getInitialTimeBonus();
@@ -130,18 +134,62 @@ export default class GameManager {
   }
 
   scheduleEagleEye() {
-    if (!this.skillManager || !this.skillManager.isUnlocked('eagle_eye')) return;
-    clearTimeout(this.eagleEyeTimeoutId);
-    const target = this.polygons.find(p => p.number === this.currentNumber);
-    if (!target) return;
-    this.eagleEyeTimeoutId = setTimeout(() => {
-      target.setEagleEyeHighlight(true);
-      this.eagleEyeTimeoutId = null;
-    }, 3000);
+    this.eye = this.eyeUses < 3 && this.skillManager?.effect?.('eagle_eye')
+      ? { elapsed: 0 } : null;
+  }
+
+  updateEagleEye(dt) {
+    if (!this.eye) return;
+    const eye = this.eye;
+    eye.elapsed += dt;
+    if (eye.elapsed >= 7) {
+      this.eye = null;
+    } else if (eye.elapsed >= 5 && !eye.region) {
+      const center = this.polygons.find(p => p.number === this.currentNumber).getCenter();
+      const board = this.getBoardBounds();
+      const w = board.width / 2, h = board.height / 2;
+      eye.region = {
+        x: board.x + (center.x >= board.x + w ? w : 0),
+        y: board.y + (center.y >= board.y + h ? h : 0), w, h
+      };
+      this.eyeUses++;
+    }
+  }
+
+  beginShuffle() {
+    this.stopTimer();
+    this.comboManager.pause();
+    this.shuffle = { start: Date.now(), elapsed: 0, swapped: false };
+  }
+
+  updateShuffle(dt) {
+    const shuffle = this.shuffle;
+    shuffle.elapsed += dt;
+    if (!shuffle.swapped && shuffle.elapsed >= 0.3) {
+      // One random cycle moves every remaining number and preserves all hit areas.
+      const cells = this.polygons.filter(p => !p.isClicked);
+      for (let i = cells.length - 1; i > 0; i--) {
+        const other = cells[Math.floor(Math.random() * i)];
+        const value = cells[i].number;
+        cells[i].setNumber(other.number);
+        other.setNumber(value);
+      }
+      shuffle.swapped = true;
+    }
+    if (shuffle.elapsed >= 0.6) {
+      this.totalPausedDuration += Date.now() - shuffle.start;
+      this.shuffle = null;
+      this.comboManager.resume();
+      this.startTimer();
+    }
   }
 
   handleClick(x, y) {
-    if (this.gameState !== 'playing' || this.isPaused) return;
+    if (this.gameState !== 'playing' || this.isPaused || this.shuffle) return;
+    if (this.isTimedMode()) {
+      this.updateTimer();
+      if (this.gameState !== 'playing') return;
+    }
 
     if (this.memory && !this.memory.canTap) return;
 
@@ -190,7 +238,6 @@ export default class GameManager {
   }
 
   handleCorrectClick(polygon, point = polygon.getCenter()) {
-    if (polygon.isEagleEyeHighlighted) polygon.setEagleEyeHighlight(false);
     polygon.isClicked = true;
     // The dt-driven success impulse owns the whole visual lifecycle.
     polygon.resetHighlight();
@@ -199,7 +246,8 @@ export default class GameManager {
       this.clearHint();
     }
 
-    this.currentNumber++;
+    this.found++;
+    this.currentNumber = targetNumber(this.level, this.found, this.totalNumbers);
     this.clickCount++;
 
     const center = polygon.getCenter();
@@ -216,19 +264,14 @@ export default class GameManager {
     const comboLevel = this.comboManager.onCorrectClick();
     const comboCount = this.comboManager.getComboCount();
     polygon.playSuccess(comboCount);
+    if (this.level.fade) polygon.successTime = 0.3;
     this.tapEffects.emit(point, comboCount);
 
-    // 计算实际加时秒数
     let timeReward = 0;
-    if (this.gameMode === 'timed') {
-      if (comboCount > 3) {
-        // 连击时不再加基础时间，时间奖励由 onComboUpdate 处理
-        timeReward = this.getTimeReward(comboCount);
-      } else {
-        const timeBonusSkill = this.skillManager ? this.skillManager.getTimeBonusPerClick() : 0;
-        timeReward = this.timeBonus + timeBonusSkill;
-        this.timeLeft += timeReward;
-      }
+    if (this.isTimedMode()) {
+      const rescue = this.timeLeft < 5 && this.rescues < 2 ? this.skillManager?.getTimeBonusPerClick() || 0 : 0;
+      if (rescue) this.rescues++;
+      timeReward = this.addTime(this.level.bonus + rescue);
     }
 
     if (this.onCorrectClick) {
@@ -248,10 +291,10 @@ export default class GameManager {
       }
     }
 
-    if (this.currentNumber > this.totalNumbers) {
-      this.completionTimeoutId = setTimeout(() => {
-        this.handleGameComplete();
-      }, 300);
+    if (this.found === this.totalNumbers) {
+      this.handleGameComplete();
+    } else if (this.level.shuffle && this.found % this.level.shuffle === 0) {
+      this.beginShuffle();
     }
   }
 
@@ -271,7 +314,7 @@ export default class GameManager {
     let penalty = 0;
     if (this.gameMode === 'timed') {
       const customPenalty = this.skillManager ? this.skillManager.getErrorTimePenalty() : null;
-      penalty = customPenalty !== null ? customPenalty : this.timeBonus;
+      penalty = Math.min(this.level.penalty, customPenalty ?? Infinity);
       this.timeLeft -= penalty;
       if (this.timeLeft < 0) {
         this.timeLeft = 0;
@@ -282,10 +325,14 @@ export default class GameManager {
       const center = polygon.getCenter();
       this.onError(center, penalty);
     }
+    if (this.isTimedMode() && this.timeLeft <= 0) this.handleGameFailed();
   }
 
   handleGameComplete() {
+    if (this.gameState !== 'playing') return;
     this.stopTimer();
+    this.comboManager.clearComboTimer();
+    this.eye = null;
     this.gameState = 'completed';
     this.endTime = Date.now();
     const completionTime = this.getCompletionTime();
@@ -296,7 +343,7 @@ export default class GameManager {
   }
 
   hasNextLevel() {
-    return !this.memory && this.currentLevel < 2;
+    return !this.memory && this.currentLevel < LEVELS.length;
   }
 
   reset() {
@@ -305,12 +352,13 @@ export default class GameManager {
     this.memory = null;
     this.isPaused = false;
     this.polygons = [];
+    this.found = 0;
     this.currentNumber = 1;
     this.gameState = 'menu';
     this.startTime = 0;
     this.endTime = 0;
     this.totalPausedDuration = 0;
-    this.timeLeft = this.initialTime;
+    this.timeLeft = this.level.initial;
     this.clickCount = 0;
     this.errorCount = 0;
     this.eggManager.resetSequence();
@@ -320,12 +368,6 @@ export default class GameManager {
 
   getComboCount() {
     return this.comboManager.getComboCount();
-  }
-
-  getTimeReward(comboCount) {
-    const comboBonus = this.skillManager ? this.skillManager.getComboBonus() : 0;
-    const timeBonusSkill = this.skillManager ? this.skillManager.getTimeBonusPerClick() : 0;
-    return 5 + timeBonusSkill + comboBonus * (comboCount - 3);
   }
 
   getComboMultiplier() {
@@ -372,6 +414,10 @@ export default class GameManager {
       return;
     }
 
+    if (this.gameState === 'completed' && this.level.fade) this.reveal += deltaTime;
+    if (this.shuffle) return this.updateShuffle(deltaTime);
+    if (this.gameState === 'playing') this.updateEagleEye(deltaTime);
+
     // 注意：倒计时由 setInterval 在 updateTimer() 中管理
     // 不在此处重复扣减，避免双倍计时问题
     // 仅检查是否超时（用于处理边界情况）
@@ -383,7 +429,11 @@ export default class GameManager {
   }
 
   handleGameFailed() {
+    if (this.gameState !== 'playing') return;
     this.stopTimer();
+    this.comboManager.clearComboTimer();
+    this.eye = null;
+    this.endTime = Date.now();
     this.gameState = 'failed';
     if (this.onGameFailed) {
       this.onGameFailed();
@@ -393,6 +443,13 @@ export default class GameManager {
   getBoardBounds() {
     const covered = this.isPaused || this.memory?.phase === 'recall';
     return { ...this.generator.computeBounds(), radius: 18, color: covered ? MEMORY_COVER.edge : COLOR_SCHEME.board };
+  }
+
+  visibleMark(polygon) {
+    if (!this.level.fade || !polygon.isClicked) return polygon.isClicked;
+    if (this.isPaused) return false;
+    if (this.gameState === 'completed') return polygon.reducedMotion || polygon.number <= this.reveal * 175;
+    return polygon.successTime > 0;
   }
 
   render(ctx) {
@@ -421,13 +478,27 @@ export default class GameManager {
     // 观察和回看时标出起点或漏掉的数字。盖住时所有未点击格必须完全一致。
     for (const polygon of this.polygons) {
       const target = this.memory && polygon.number === this.currentNumber;
-      polygon.renderShape(ctx, covered ? MEMORY_COVER : target ? MEMORY_TARGET : null);
+      polygon.renderShape(ctx, covered ? MEMORY_COVER : target ? MEMORY_TARGET : null, this.visibleMark(polygon));
+    }
+    if (this.eye?.region && !this.isPaused) {
+      const { x, y, w, h } = this.eye.region;
+      ctx.fillStyle = 'rgba(213, 251, 98, 0.40)';
+      ctx.fillRect(x, y, w, h);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#007969';
+      ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
     }
     this.tapEffects.render(ctx);
     // 再绘制所有文字（顶层），确保文字不被其他图形的线条遮挡
     for (const polygon of this.polygons) {
-      if (covered && !polygon.isClicked) polygon.renderCover(ctx);
-      else polygon.renderText(ctx, this.totalNumbers > 30);
+      if (covered && !this.visibleMark(polygon)) polygon.renderCover(ctx);
+      else {
+        if (this.shuffle && !polygon.isClicked && !polygon.reducedMotion) {
+          ctx.globalAlpha = Math.abs(this.shuffle.elapsed / 0.3 - 1);
+        }
+        polygon.renderText(ctx, this.totalNumbers > 30, this.visibleMark(polygon));
+        if (this.shuffle) ctx.globalAlpha = 1;
+      }
     }
     ctx.restore();
     this.tapEffects.renderAccents(ctx, { x: clipX, y: clipY, width: clipW, height: clipH });
@@ -438,19 +509,19 @@ export default class GameManager {
   getCompletionTime() {
     if (this.memory) return this.memory.elapsed;
     if (this.startTime === 0) return 0;
-    const endTime = this.gameState === 'completed' ? this.endTime : Date.now();
+    const endTime = this.gameState === 'playing' ? Date.now() : this.endTime;
     const paused = this.totalPausedDuration + (this.isPaused ? Date.now() - this.pauseStartTime : 0);
     return (endTime - this.startTime - paused) / 1000;
   }
 
   getProgress() {
-    return this.memory ? this.memory.found : this.currentNumber - 1;
+    return this.memory ? this.memory.found : this.found;
   }
 
   checkMilestone() {
     if (!this.onMilestone || this.totalNumbers <= 10) return;
 
-    const progress = this.currentNumber - 1;
+    const progress = this.getProgress();
 
     const milestones = [
       { pct: 0.25, label: '25%', color: '#3B82F6' },
@@ -491,8 +562,9 @@ export default class GameManager {
   }
 
   updateTimer() {
+    if (!this.timerInterval || this.isPaused || this.shuffle) return;
     const now = Date.now();
-    const elapsed = (now - this.timerLastUpdate) / 1000;
+    const elapsed = Math.max(0, now - this.timerLastUpdate) / 1000;
     this.timerLastUpdate = now;
     
     this.timeLeft = Math.max(0, this.timeLeft - elapsed);
@@ -516,7 +588,12 @@ export default class GameManager {
   resumeTimer() {
     if (!this.isPaused) return false;
     this.isPaused = false;
-    this.totalPausedDuration += Date.now() - this.pauseStartTime;
+    const duration = Date.now() - this.pauseStartTime;
+    this.totalPausedDuration += duration;
+    if (this.shuffle) {
+      this.shuffle.start += duration;
+      return true;
+    }
     this.comboManager.resume();
     if (this.gameMode === 'timed') {
       this.timerLastUpdate = Date.now();
@@ -566,11 +643,13 @@ export default class GameManager {
   }
 
   addTime(seconds) {
-    this.timeLeft += seconds;
+    const before = this.timeLeft;
+    this.timeLeft = Math.min(this.level.cap, this.timeLeft + seconds);
+    return Math.round((this.timeLeft - before) * 10) / 10;
   }
 
   useHint() {
-    if (this.memory || this.isPaused || this.gameState !== 'playing') return false;
+    if (this.memory || this.isPaused || this.shuffle || this.gameState !== 'playing') return false;
     if (this.currentNumber > this.totalNumbers) return false;
 
     // 如果已有提示高亮的目标，不消耗提示次数
@@ -584,12 +663,15 @@ export default class GameManager {
       this.clearHint();
     }
 
+    if (this.hintsUsed >= this.level.hints) return false;
     if (!this.itemManager || !this.itemManager.hasItem('hint', 1)) return false;
 
     const targetPolygon = this.polygons.find(p => p.number === this.currentNumber && !p.isClicked);
     if (!targetPolygon) return false;
 
-    this.itemManager.useItem('hint', 1);
+    if (this.itemManager.useItem('hint', 1) === false) return false;
+    this.eye = null;
+    this.hintsUsed++;
     this.hintCount = this.itemManager.getItemCount('hint');
     this.hintedPolygon = targetPolygon;
     targetPolygon.setHintHighlight(true);

@@ -1,3 +1,5 @@
+import Campaign, { LEVELS } from './levels.js';
+import { readStorage, writeStorage } from './storage.js';
 import { SCREEN_WIDTH, SCREEN_HEIGHT, getContext, getCanvas, SAFE_AREA } from './render';
 import { pill } from './gameArt';
 import GameManager from './gameManager';
@@ -108,16 +110,13 @@ export default class FindGameMain {
     this.vignetteIntensity = 0;       // 当前暗角强度 (0~1)，平滑过渡
 
     this.soundManager.init();
-    this.scoreManager.init();
+    this.ui.soundEnabled = readStorage('soundEnabled', true) !== false;
+    this.soundManager.setEnabled(this.ui.soundEnabled);
     CacheManager.init();
     this.shareManager.init();
 
     this.vibrationManager.checkSupport();
-    this.achievementManager.loadProgress();
-    this.coinManager.init();
-    this.itemManager.init();
     this.shopManager.init(this.coinManager, this.itemManager);
-    this.eggManager.init();
 
     this.gameManager.setItemManager(this.itemManager);
     this.gameManager.setSkillManager(this.skillManager);
@@ -130,7 +129,8 @@ export default class FindGameMain {
     this.eggManager.setCoinManager(this.coinManager);
     this.eggManager.setAchievementManager(this.achievementManager);
 
-    this.loadGameProgress();
+    this.campaign = new Campaign();
+    this.ui.campaign = this.campaign;
 
     const savedMode = this.loadGameMode();
     this.ui.setGameMode(savedMode);
@@ -399,10 +399,13 @@ export default class FindGameMain {
       this.closeAchievements();
     };
     
-    this.ui.onSoundChange = enabled => this.soundManager.setEnabled(enabled);
+    this.ui.onSoundChange = enabled => {
+      this.soundManager.setEnabled(enabled);
+      writeStorage('soundEnabled', enabled);
+    };
 
     this.ui.onModeChange = (mode) => {
-      this.saveGameMode(mode);
+      writeStorage('gameMode', mode);
     };
     
     this.ui.onOpenShop = () => {
@@ -417,6 +420,12 @@ export default class FindGameMain {
       this.openSkills();
     };
     
+    this.ui.onResetRequest = () => this.confirmReset();
+    this.ui.onSkillToggle = id => {
+      this.skillManager.toggle(id);
+      this.ui.setSkillsData(this.skillManager.getSkillProgress());
+    };
+
     this.ui.onSkillUnlock = (skillId) => {
       this.handleSkillUnlock(skillId);
     };
@@ -511,15 +520,13 @@ export default class FindGameMain {
     this.gameManager.onComboUpdate = (count, level, coinBonus, center) => {
       this.ui.updateCombo(count, level, center);
 
-      if (coinBonus > 0 && count > 3) {
-        this.ui.coins = this.gameManager.coinManager.getCoins();
-        this.ui.showCoinFlyEffect(coinBonus, center);
-        // A permanent coin skill pays out on every tap after the third.
-        if (count === 4) this.soundManager.playCoin();
+      if (coinBonus > 0) {
+        this.ui.showFloatingText(center.x, center.y + 26, '通关 +' + coinBonus, '#BB6A00', 'tap');
+        this.soundManager.playCoin();
       }
 
       const comboThresholds = [5, 10, 20];
-      if (comboThresholds.includes(count) && this.gameManager.currentLevel === 2) {
+      if (comboThresholds.includes(count) && this.gameManager.currentLevel === 3) {
         const unlockedAchievements = this.achievementManager.checkAchievement('combo', {
           count: count,
           level: this.gameManager.currentLevel
@@ -586,16 +593,12 @@ export default class FindGameMain {
     this.itemManager.reset();
     this.scoreManager.reset();
 
-    if (typeof wx !== 'undefined' && wx.removeStorageSync) {
-      try {
-        wx.removeStorageSync('gameProgress');
-        wx.removeStorageSync('gameMode');
-        wx.removeStorageSync('triggered_eggs');
-      } catch (error) {
-        // Storage can be unavailable. Still reset the current session.
-      }
-    }
-
+    this.campaign.reset();
+    this.clearSavedGameState();
+    writeStorage('gameMode', 'timed');
+    this.ui.setGameMode('timed');
+    this.ui.achievementNotifications = [];
+    this.ui.mapFrom = null;
     this.eggManager.reset();
 
     this.ui.setCoins(this.coinManager.getCoins());
@@ -637,8 +640,12 @@ export default class FindGameMain {
   }
 
   startGame(count, level, gameMode = null) {
-    this.ui.currentLevel = level;
     const mode = gameMode || this.ui.getGameMode();
+    if (mode !== 'memory') {
+      if (!this.campaign[mode]?.canPlay(level)) return;
+      count = LEVELS[level - 1].count;
+    }
+    this.ui.currentLevel = level;
     this.vignetteIntensity = 0;
     this.ui.setGameMode(mode);
     this.gameManager.initGame(count, level, mode);
@@ -647,9 +654,7 @@ export default class FindGameMain {
   }
 
   startNextLevel(level) {
-    this.ui.currentLevel = level;
-    const mode = this.ui.getGameMode();
-    this.startGame(this.ui.levelConfig[level].count, level, mode);
+    this.startGame(LEVELS[level - 1].count, level);
   }
 
   resetGame() {
@@ -694,6 +699,8 @@ export default class FindGameMain {
       found: this.gameManager.getProgress(),
       total: this.gameManager.getTotalProgress(),
       maxCombo: this.gameManager.getMaxCombo(),
+      hintsUsed: this.gameManager.hintsUsed,
+      comboCoins: this.gameManager.comboCoins,
       errors: this.gameManager.getErrorCount()
     };
   }
@@ -701,13 +708,16 @@ export default class FindGameMain {
   handleGameComplete(time) {
     if (this.gameManager.memory) return this.finishMemoryRelay();
     this.soundManager.playComplete();
-    this.saveGameProgress(time);
 
     const level = this.gameManager.currentLevel;
     const numbersFound = this.gameManager.totalNumbers;
-    const scoreResult = this.scoreManager.recordScore(level, numbersFound, time);
+    const scoreResult = this.scoreManager.recordScore(level, numbersFound, time, this.gameManager.gameMode);
+    const stats = this.getRoundStats(time, scoreResult);
+    stats.reward = this.campaign.complete(level, this.gameManager.gameMode, stats);
+    this.coinManager.addCoins(stats.reward.coins);
+    if (stats.reward.first) this.ui.mapFrom = level;
 
-    const hasNextLevel = this.gameManager.hasNextLevel();
+    const next = this.campaign[this.gameManager.gameMode].next;
 
     const achievementData = {
       level: this.gameManager.currentLevel,
@@ -734,7 +744,7 @@ export default class FindGameMain {
     // 清除 pendingNotifications，避免后续重复提示
     this.achievementManager.getPendingNotifications();
 
-    this.ui.roundStats = this.getRoundStats(time, scoreResult);
+    this.ui.roundStats = stats;
 
     const buttons = [
       {
@@ -742,9 +752,7 @@ export default class FindGameMain {
         text: '再玩一次',
         action: () => {
           this.ui.hideModalImmediate();
-          const level = this.gameManager.currentLevel;
-          const count = this.ui.levelConfig[level].count;
-          this.startGame(count, level);
+          this.resetGame();
         }
       },
       {
@@ -757,16 +765,19 @@ export default class FindGameMain {
       }
     ];
 
-    if (hasNextLevel) {
-      buttons.unshift({
-        id: 'nextLevel',
-        text: '下一关',
-        action: () => {
-          this.ui.hideModalImmediate();
-          this.startNextLevel(2);
+    buttons.unshift({
+      id: next ? 'nextLevel' : 'map',
+      subtitle: next ? LEVELS[next - 1].rule : null,
+      text: next ? (level + 1 === next ? '下一关' : '继续闯关') + '  ·  ' + LEVELS[next - 1].name : '闯关地图',
+      action: () => {
+        this.ui.hideModalImmediate();
+        if (next) this.startNextLevel(next);
+        else {
+          this.backToMenu();
+          this.ui.openMap();
         }
-      });
-    }
+      }
+    });
 
     this.ui.showModalDialog(
       'gameComplete',
@@ -782,7 +793,7 @@ export default class FindGameMain {
     const progress = this.gameManager.getProgress();
     const time = this.gameManager.getCompletionTime();
     const level = this.gameManager.currentLevel;
-    const scoreResult = this.scoreManager.recordScore(level, progress, time);
+    const scoreResult = this.scoreManager.recordScore(level, progress, time, this.gameManager.gameMode);
 
     this.achievementManager.checkAchievement('game_fail', {
       level: this.gameManager.currentLevel,
@@ -915,13 +926,16 @@ export default class FindGameMain {
     }
 
     this.ui.comboData.remaining = this.gameManager.comboManager.getRemainingRatio();
+    this.ui.hintsUsed = this.gameManager.hintsUsed || 0;
+    this.ui.shuffling = !!this.gameManager.shuffle;
     this.ui.render(
       ctx,
       this.gameManager.gameState,
       this.gameManager.currentNumber,
       this.gameManager.totalNumbers,
       this.gameManager.getTimeLeft(),
-      deltaTime
+      deltaTime,
+      this.gameManager.getProgress()
     );
 
     if (!this.ui.showModal) this.renderEmotionalTimerEffects(ctx, deltaTime);
@@ -945,64 +959,10 @@ export default class FindGameMain {
     this.aniId = requestAnimationFrame(this.loop);
   }
 
-  saveGameProgress(time) {
-    if (typeof wx === 'undefined' || !wx.setStorageSync) return;
-    
-    try {
-      const progress = {
-        bestTime: time,
-        level: this.gameManager.currentLevel,
-        polygonCount: this.gameManager.polygonCount,
-        timestamp: Date.now()
-      };
-      
-      const savedProgress = wx.getStorageSync('gameProgress') || {};
-      const key = `level_${this.gameManager.currentLevel}`;
-      
-      if (!savedProgress[key] || time < savedProgress[key].bestTime) {
-        savedProgress[key] = progress;
-        wx.setStorageSync('gameProgress', savedProgress);
-      }
-    } catch (e) {
-      // 静默处理错误
-    }
-  }
-
-  loadGameProgress() {
-    if (typeof wx === 'undefined' || !wx.getStorageSync) return;
-    
-    try {
-      return wx.getStorageSync('gameProgress');
-    } catch (e) {
-      // 静默处理错误
-    }
-  }
-
-  saveGameMode(mode) {
-    if (typeof wx === 'undefined' || !wx.setStorageSync) return;
-    
-    try {
-      wx.setStorageSync('gameMode', mode);
-    } catch (e) {
-      // 静默处理错误
-    }
-  }
-
   loadGameMode() {
-    if (typeof wx === 'undefined' || !wx.getStorageSync) return 'timed';
-    
-    try {
-      const savedMode = wx.getStorageSync('gameMode');
-      if (savedMode && (savedMode === 'timed' || savedMode === 'untimed' || savedMode === 'memory')) {
-        return savedMode;
-      }
-    } catch (e) {
-      // 静默处理错误
-    }
-    
-    return 'timed';
+    const mode = readStorage('gameMode');
+    return ['timed', 'untimed', 'memory'].includes(mode) ? mode : 'timed';
   }
-
 
   openAchievements() {
     this.ui.achievementsData = this.achievementManager.getAllAchievements();
@@ -1021,44 +981,22 @@ export default class FindGameMain {
     this.ui.showShop = true;
   }
 
-  handleShopBuy(product) {
-    if (product.id === 'reset_game') {
-      if (this.coinManager.getCoins() < product.price) {
-        this.soundManager.playError();
-        this.ui.showFloatingText(this.ui.width / 2, this.ui.height / 2, '金币不足!', '#EF4444');
-        return;
-      }
-      this.ui.showModalDialog(
-        'resetConfirm',
-        '⚠ 时光倒流',
-        '此操作将清除所有游戏数据：\n\n• 金币归零\n• 技能归零\n• 道具归零\n• 成就归零\n• 游戏进度清空\n\n此操作不可恢复，确定要继续吗？',
-        [
-          {
-            id: 'cancel',
-            text: '取消',
-            action: () => {
-              this.ui.hideModal();
-            }
-          },
-          {
-            id: 'confirm',
-            text: '确认重置',
-            color: '#EF4444',
-            action: () => {
-              this.ui.hideModalImmediate();
-              this.handleResetGame();
-            }
-          }
-        ]
-      );
-      return;
-    }
+  confirmReset() {
+    this.ui.showModalDialog('resetConfirm', '重置游戏数据',
+      '重置后会清除以下数据\n\n金币和技能\n提示库存和成就\n所有关卡进度和历史战绩\n\n重置后无法恢复，确定继续吗？',
+      [
+        { id: 'cancel', text: '取消', action: () => this.ui.hideModalImmediate() },
+        { id: 'confirm', text: '确认重置', action: () => this.handleResetGame() }
+      ]);
+  }
 
+  handleShopBuy(product) {
     const result = this.shopManager.buy(product.id);
 
     if (result.success) {
       this.soundManager.playUiClick('unlock');
-      this.ui.showFloatingText(this.ui.width / 2, this.ui.height / 2, `+${result.itemsAdded} 💡`, '#10B981');
+      this.ui.setSkillsData(this.skillManager.getSkillProgress());
+      this.ui.showFloatingText(this.ui.width / 2, this.ui.height / 2, '提示 +' + result.itemsAdded, '#10B981', 'skills');
     } else {
       this.soundManager.playError();
       if (result.reason === 'not_enough_coins') {
@@ -1068,6 +1006,7 @@ export default class FindGameMain {
   }
 
   openSkills() {
+    this.ui.setHintCount(this.itemManager.getItemCount('hint'));
     this.ui.skillsData = this.skillManager.getSkillProgress();
     this.ui.shopProducts = this.shopManager.getAllProducts();
     this.ui.skillScrollOffset = 0;
@@ -1077,13 +1016,11 @@ export default class FindGameMain {
   }
 
   openScoreHistory() {
-    this.ui.scoreHistoryData = {
-      1: this.scoreManager.getTopScores(1),
-      2: this.scoreManager.getTopScores(2),
-      memory: this.scoreManager.getTopScores('memory')
-    };
+    this.ui.scoreHistoryData = this.scoreManager.scores;
     this.ui.showScoreHistory = true;
-    this.ui.scoreHistoryTab = this.ui.gameMode === 'memory' ? 'memory' : 1;
+    this.ui.scoreMode = this.ui.gameMode;
+    this.ui.scoreLevel = this.ui.lastScoreLevel();
+    this.ui.showOldScores = false;
     this.ui.scoreHistoryScrollOffset = 0;
     this.ui.scoreHistoryScrollVelocity = 0;
     this.ui.scoreHistoryIsTouching = false;
@@ -1105,16 +1042,7 @@ export default class FindGameMain {
     }
   }
 
-  getBestTime(difficulty, count) {
-    try {
-      const savedProgress = wx.getStorageSync('gameProgress');
-      if (savedProgress) {
-        const key = `${difficulty}_${count}`;
-        return savedProgress[key] ? savedProgress[key].bestTime : null;
-      }
-    } catch (e) {
-      // 静默处理错误
-    }
-    return null;
+  getBestTime(mode, level) {
+    return this.campaign[mode]?.records[level]?.bestTime ?? null;
   }
 }

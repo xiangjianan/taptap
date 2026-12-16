@@ -85,6 +85,18 @@ export function icon(ctx, name, x, y, size, color = ink) {
       line(-9, 0, 9, 0);
       line(2, -7, 9, 0, 2, 7);
       break;
+    case 'lock':
+      pill(ctx, -7, -1, 14, 11, 2, null, color, stroke);
+      ctx.beginPath();
+      ctx.arc(0, -1, 5, Math.PI, TAU);
+      paint(ctx, null, color, stroke);
+      dot(0, 4, 1.5);
+      break;
+    case 'map':
+      line(-10, -6, -3, -9, 3, -6, 10, -9, 10, 6, 3, 9, -3, 6, -10, 9, -10, -6);
+      line(-3, -9, -3, 6);
+      line(3, -6, 3, 9);
+      break;
     case 'menu':
       line(3.5, -8, -4.5, 0, 3.5, 8);
       break;
@@ -182,6 +194,19 @@ export function icon(ctx, name, x, y, size, color = ink) {
       ctx.bezierCurveTo(6, -15, 21, -4.5, 0, 9);
       paint(ctx, color);
       break;
+    case 'settings': {
+      ctx.beginPath();
+      for (let tooth = 0; tooth < 8; tooth++) {
+        for (const [offset, radius] of [[-0.25, 8], [-0.16, 10.4], [0.16, 10.4], [0.25, 8]]) {
+          const angle = tooth * TAU / 8 + offset;
+          ctx.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+        }
+      }
+      ctx.closePath();
+      paint(ctx, null, color, stroke);
+      ring(0, 0, 3.4);
+      break;
+    }
     case 'sound':
     case 'muted':
       path(ctx, [-10, -3, -6, -3, -1, -8, -1, 8, -6, 3, -10, 3], color, color, 1.4);

@@ -1,3 +1,5 @@
+import { readStorage, writeStorage } from './storage.js';
+
 export default class AchievementManager {
   constructor() {
     this.achievements = new Map();
@@ -5,8 +7,6 @@ export default class AchievementManager {
     this.progress = new Map();
     this.pendingNotifications = [];
     this.coinManager = null;
-    this.saveTimeout = null;
-    this.pendingSave = false;
     this.initAchievements();
     this.loadProgress();
   }
@@ -24,11 +24,20 @@ export default class AchievementManager {
       },
       {
         id: 'A201',
-        name: '第二关挑战',
-        description: '完成第二关',
+        name: '第三关挑战',
+        description: '完成第三关',
         category: 'progress',
-        condition: { type: 'level_complete', level: 2 },
-        reward: { type: 'coins', amount: 500 },
+        condition: { type: 'level_complete', level: 3 },
+        reward: { type: 'coins', amount: 400 },
+        icon: '🏆'
+      },
+      {
+        id: 'A208',
+        name: '闯关大师',
+        description: '通过第八关「终极挑战」',
+        category: 'progress',
+        condition: { type: 'level_complete', level: 8 },
+        reward: { type: 'coins', amount: 2000 },
         icon: '🏆'
       },
       {
@@ -52,19 +61,19 @@ export default class AchievementManager {
       {
         id: 'A006',
         name: '速度达人',
-        description: '300秒内完成第二关',
+        description: '300秒内完成第三关',
         category: 'speed',
-        condition: { type: 'fast_complete', level: 2, maxTime: 300 },
-        reward: { type: 'coins', amount: 1000 },
+        condition: { type: 'fast_complete', level: 3, maxTime: 300 },
+        reward: { type: 'coins', amount: 500 },
         icon: '💨'
       },
       {
         id: 'A007',
         name: '超凡速度',
-        description: '250秒内完成第二关',
+        description: '250秒内完成第三关',
         category: 'speed',
-        condition: { type: 'fast_complete', level: 2, maxTime: 250 },
-        reward: { type: 'coins', amount: 2000 },
+        condition: { type: 'fast_complete', level: 3, maxTime: 250 },
+        reward: { type: 'coins', amount: 1000 },
         icon: '🚀'
       },
       {
@@ -100,43 +109,43 @@ export default class AchievementManager {
         description: '累计游戏100次',
         category: 'persistence',
         condition: { type: 'games_completed', count: 100 },
-        reward: { type: 'coins', amount: 2000 },
+        reward: { type: 'coins', amount: 1500 },
         icon: '👑'
       },
       {
         id: 'A102',
         name: '完美主义者',
-        description: '累计3次零错误完成第二关',
+        description: '累计3次零错误完成第三关',
         category: 'perfect',
-        condition: { type: 'total_perfect_games', count: 3, level: 2 },
+        condition: { type: 'total_perfect_games', count: 3, level: 3 },
         reward: { type: 'coins', amount: 1000 },
         icon: '💎'
       },
       {
         id: 'A501',
         name: '连击新星',
-        description: '在第二关达成5连击',
+        description: '在第三关达成5连击',
         category: 'combo',
-        condition: { type: 'combo', count: 5, level: 2 },
-        reward: { type: 'coins', amount: 500 },
+        condition: { type: 'combo', count: 5, level: 3 },
+        reward: { type: 'coins', amount: 300 },
         icon: '⭐'
       },
       {
         id: 'A502',
         name: '连击大师',
-        description: '在第二关达成10连击',
+        description: '在第三关达成10连击',
         category: 'combo',
-        condition: { type: 'combo', count: 10, level: 2 },
-        reward: { type: 'coins', amount: 1000 },
+        condition: { type: 'combo', count: 10, level: 3 },
+        reward: { type: 'coins', amount: 500 },
         icon: '🌟'
       },
       {
         id: 'A503',
         name: '连击狂魔',
-        description: '在第二关达成20连击',
+        description: '在第三关达成20连击',
         category: 'combo',
-        condition: { type: 'combo', count: 20, level: 2 },
-        reward: { type: 'coins', amount: 3000 },
+        condition: { type: 'combo', count: 20, level: 3 },
+        reward: { type: 'coins', amount: 1200 },
         icon: '🔥'
       },
       {
@@ -145,7 +154,7 @@ export default class AchievementManager {
         description: '凌晨0-5点完成一局游戏',
         category: 'fun',
         condition: { type: 'late_night_gaming' },
-        reward: { type: 'coins', amount: 500 },
+        reward: { type: 'coins', amount: 300 },
         icon: '🦉'
       },
       {
@@ -154,7 +163,7 @@ export default class AchievementManager {
         description: '”谢谢你玩我的游戏”',
         category: 'hidden',
         condition: { type: 'egg_triggered', eggId: 'reverse_king' },
-        reward: { type: 'coins', amount: 10000 },
+        reward: { type: 'coins', amount: 1500 },
         icon: '🔄',
         hidden: true
       }
@@ -225,7 +234,7 @@ export default class AchievementManager {
   checkCondition(condition, eventType, data) {
     switch (condition.type) {
       case 'level_complete':
-        return eventType === 'level_complete' && data.level >= condition.level;
+        return eventType === 'level_complete' && data.level === condition.level;
 
       case 'games_completed':
         if (eventType === 'game_complete') {
@@ -352,64 +361,20 @@ export default class AchievementManager {
   }
 
   saveProgress() {
-    if (typeof wx === 'undefined' || !wx.setStorageSync) return;
-
-    // 防抖：如果已有待保存的定时器，直接返回
-    if (this.pendingSave) return;
-    
-    this.pendingSave = true;
-    
-    // 延迟保存，批量处理
-    if (this.saveTimeout) {
-      clearTimeout(this.saveTimeout);
-    }
-    
-    this.saveTimeout = setTimeout(() => {
-      this.pendingSave = false;
-      try {
-        const data = {
-          unlockedAchievements: Array.from(this.unlockedAchievements),
-          progress: Array.from(this.progress.entries())
-        };
-        wx.setStorageSync('achievement_progress', JSON.stringify(data));
-      } catch (error) {
-        // 静默处理错误
-      }
-    }, 500); // 500ms防抖延迟
-  }
-
-  // 立即保存（用于游戏退出等关键时机）
-  saveProgressImmediate() {
-    if (this.saveTimeout) {
-      clearTimeout(this.saveTimeout);
-    }
-    this.pendingSave = false;
-    
-    if (typeof wx === 'undefined' || !wx.setStorageSync) return;
-    
-    try {
-      const data = {
-        unlockedAchievements: Array.from(this.unlockedAchievements),
-        progress: Array.from(this.progress.entries())
-      };
-      wx.setStorageSync('achievement_progress', JSON.stringify(data));
-    } catch (error) {
-      // 静默处理错误
-    }
+    writeStorage('achievement_progress', {
+      version: 2, unlockedAchievements: Array.from(this.unlockedAchievements),
+      progress: Array.from(this.progress.entries())
+    });
   }
 
   loadProgress() {
-    if (typeof wx === 'undefined' || !wx.getStorageSync) return;
-
-    try {
-      const data = wx.getStorageSync('achievement_progress');
-      if (data) {
-        const parsed = JSON.parse(data);
-        this.unlockedAchievements = new Set(parsed.unlockedAchievements || []);
-        this.progress = new Map(parsed.progress || []);
-      }
-    } catch (error) {
-      // 静默处理错误
+    const data = readStorage('achievement_progress');
+    if (!data) return;
+    if (Array.isArray(data.unlockedAchievements)) this.unlockedAchievements = new Set(data.unlockedAchievements);
+    for (const pair of Array.isArray(data.progress) ? data.progress : []) {
+      if (!Array.isArray(pair) || typeof pair[0] !== 'string') continue;
+      const key = data.version === 2 ? pair[0] : pair[0].replace(/_level2$/, '_level3');
+      this.progress.set(key, pair[1]);
     }
   }
 
@@ -429,8 +394,10 @@ export default class AchievementManager {
     switch (condition.type) {
       case 'games_completed':
       case 'consecutive_games':
+        return this.progress.get(condition.type) || 0;
       case 'consecutive_perfect':
       case 'total_perfect_games':
+        return this.progress.get(condition.type + '_level' + condition.level) || 0;
       case 'total_numbers_found':
         return this.progress.get(condition.type) || 0;
       default:
@@ -441,7 +408,7 @@ export default class AchievementManager {
   }
 
   getProgressTarget(condition) {
-    return condition.count || condition.level || 1;
+    return condition.count || 1;
   }
 
   findAchievementByCondition(condition) {

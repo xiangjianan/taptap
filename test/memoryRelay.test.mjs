@@ -11,7 +11,7 @@ game.onGameComplete = time => results.push(['won', game.getProgress(), time]);
 game.onGameFailed = () => results.push(['lost', game.getProgress(), game.getCompletionTime()]);
 game.setSkillManager({
   getInitialTimeBonus: () => 0,
-  isUnlocked: () => true,
+  effect: family => family === 'eagle_eye' ? 1 : 0,
   getComboCoinBonus: () => assert.fail('Relay must not trigger classic combo bonuses')
 });
 game.setItemManager({
@@ -38,7 +38,7 @@ assert.equal(game.totalNumbers, 4);
 assert.equal(game.getTotalProgress(), 49);
 assert.equal(game.hasNextLevel(), false);
 assert.equal(game.timerInterval, null);
-assert.equal(game.eagleEyeTimeoutId, null);
+assert.equal(game.eye, null);
 assert.equal(game.useHint(), false);
 assert.deepEqual(visibleNumbers(), [1, 2, 3, 4]);
 game.update(12);
@@ -119,12 +119,12 @@ assert.equal(results.length, 2);
 
 game.initGame(10, 1, 'timed');
 assert.ok(game.timerInterval);
-assert.ok(game.eagleEyeTimeoutId);
+assert.ok(game.eye);
 game.initGame(10, 1, 'memory');
 assert.equal(game.timerInterval, null);
-assert.equal(game.eagleEyeTimeoutId, null);
+assert.equal(game.eye, null);
 game.setSkillManager(null);
-game.initGame(100, 2, 'untimed');
+game.initGame(100, 3, 'untimed');
 assert.equal(game.memory, null);
 assert.equal(visibleNumbers().length, 100);
 tap(1);
@@ -145,8 +145,8 @@ try {
   scores.recordScore('memory', 49, 45);
   scores.recordScore('memory', 49, 40);
   const loaded = new ScoreManager();
-  assert.deepEqual(loaded.getTopScores(1), legacy[1]);
-  assert.deepEqual(loaded.getTopScores(2), legacy[2]);
+  assert.deepEqual(loaded.getTopScores(1, 'legacy'), legacy[1]);
+  assert.deepEqual(loaded.getTopScores(3, 'legacy'), legacy[2]);
   assert.equal(loaded.getTopScores('memory').length, 10);
   assert.equal(loaded.getHighScore('memory').timeSpent, 40);
   loaded.reset();

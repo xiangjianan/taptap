@@ -1,9 +1,20 @@
+import { LEVELS } from './levels.js';
+import { readStorage, writeStorage } from './storage.js';
+
 const STORAGE_KEY = 'scoreHistory';
 const MAX_SCORES_PER_LEVEL = 10;
 
+// Leave pre-35 scores in their original mode-specific buckets for the history tab.
+export function scoreKey(level, mode, archived = false) {
+  if (level === 'memory' || mode === 'memory') return 'memory';
+  if (archived && level !== 2) return 'legacy_' + level;
+  const key = mode + '_' + level;
+  return level === 2 && !archived ? key + '_' + LEVELS[1].count : key;
+}
+
 export default class ScoreManager {
   constructor() {
-    this.scores = { 1: [], 2: [], memory: [] };
+    this.scores = {};
     this.onHighScore = null;
     this.loadScores();
   }
@@ -14,34 +25,35 @@ export default class ScoreManager {
 
   /**
    * Record a game score and check for new high score.
-   * @param {1|2|'memory'} level - Classic level or the entire memory relay
+   * @param {number|'memory'} level - Campaign level or the entire memory relay
    * @param {number} numbersFound - count of correctly tapped numbers
    * @param {number} timeSpent - seconds taken
    * @returns {{ isNewHighScore: boolean, previousBest: object|null, currentBest: object|null, rank: number }}
    */
-  recordScore(level, numbersFound, timeSpent) {
-    if (level !== 1 && level !== 2 && level !== 'memory') {
+  recordScore(level, numbersFound, timeSpent, mode = 'timed') {
+    if (level !== 'memory' && (!LEVELS[level - 1] || !['timed', 'untimed'].includes(mode))) {
       return { isNewHighScore: false, previousBest: null, currentBest: null, rank: -1 };
     }
 
+    const key = scoreKey(level, mode);
     const entry = {
       score: numbersFound,
       timeSpent: Math.round(timeSpent * 100) / 100,
       timestamp: Date.now()
     };
 
-    const previousBest = this.getHighScore(level);
+    const previousBest = this.getHighScore(level, mode);
     const previousBestCopy = previousBest ? { ...previousBest } : null;
 
-    const scores = this.scores[level] || [];
+    const scores = this.scores[key] || [];
     scores.push(entry);
     scores.sort(ScoreManager.compareScores);
-    this.scores[level] = scores.slice(0, MAX_SCORES_PER_LEVEL);
+    this.scores[key] = scores.slice(0, MAX_SCORES_PER_LEVEL);
 
-    const currentBest = this.getHighScore(level);
+    const currentBest = this.getHighScore(level, mode);
     const isNewHighScore = ScoreManager.isBetterScore(entry, previousBestCopy);
 
-    const rank = this.getRank(level, entry);
+    const rank = this.getRank(level, entry, mode);
 
     this.saveScores();
 
@@ -73,23 +85,26 @@ export default class ScoreManager {
     return ScoreManager.compareScores(a, b) < 0;
   }
 
-  getHighScore(level) {
-    const scores = this.scores[level];
+  getHighScore(level, mode = 'timed') {
+    const key = scoreKey(level, mode);
+    const scores = this.scores[key];
     if (!scores || scores.length === 0) return null;
     return { ...scores[0] };
   }
 
-  getTopScores(level) {
-    const scores = this.scores[level];
+  getTopScores(level, mode = 'timed') {
+    const key = scoreKey(level, mode);
+    const scores = this.scores[key];
     if (!scores) return [];
     return scores.map(s => ({ ...s }));
   }
 
-  getRank(level, entry) {
-    const scores = this.scores[level];
+  getRank(level, entry, mode = 'timed') {
+    const key = scoreKey(level, mode);
+    const scores = this.scores[key];
     if (!scores) return -1;
     for (let i = 0; i < scores.length; i++) {
-      if (scores[i].timestamp === entry.timestamp &&
+      if (scores[i].timestamp === entry.timestamp && scores[i].score === entry.score &&
           scores[i].timeSpent === entry.timeSpent) {
         return i + 1;
       }
@@ -98,37 +113,22 @@ export default class ScoreManager {
   }
 
   saveScores() {
-    try {
-      const data = JSON.stringify(this.scores);
-      if (typeof wx !== 'undefined') wx.setStorageSync(STORAGE_KEY, data);
-      else if (typeof window !== 'undefined') window.localStorage.setItem('find100.' + STORAGE_KEY, data);
-    } catch (e) {
-      // Storage may be disabled. Keep playing with the in-memory scores.
-    }
+    writeStorage(STORAGE_KEY, this.scores);
   }
 
   loadScores() {
-    try {
-      const saved = typeof wx !== 'undefined'
-        ? wx.getStorageSync(STORAGE_KEY)
-        : typeof window !== 'undefined' && window.localStorage.getItem('find100.' + STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        this.scores = {
-          1: Array.isArray(parsed[1]) ? parsed[1] : [],
-          2: Array.isArray(parsed[2]) ? parsed[2] : [],
-          memory: Array.isArray(parsed.memory) ? parsed.memory : []
-        };
-        return;
-      }
-    } catch (e) {
-      // Missing or invalid local history.
+    this.scores = {};
+    const saved = readStorage(STORAGE_KEY, {});
+    for (const [key, scores] of Object.entries(saved)) {
+      if (!Array.isArray(scores)) continue;
+      const dest = key === '1' ? 'legacy_1' : key === '2' ? 'legacy_3' : key;
+      this.scores[dest] = scores.filter(s => Number.isFinite(s?.timeSpent) && Number.isFinite(s.score ?? s.numbersFound))
+        .map(s => ({ ...s, score: s.score ?? s.numbersFound }));
     }
-    this.scores = { 1: [], 2: [], memory: [] };
   }
 
   reset() {
-    this.scores = { 1: [], 2: [], memory: [] };
+    this.scores = {};
     this.saveScores();
   }
 }

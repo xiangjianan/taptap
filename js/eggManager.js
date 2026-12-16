@@ -1,3 +1,5 @@
+import { readStorage, writeStorage } from './storage.js';
+
 export default class EggManager {
   constructor() {
     this.eggs = new Map();
@@ -15,12 +17,12 @@ export default class EggManager {
       name: '倒序之王',
       description: '在自由模式第一关按倒序点击10到1',
       condition: 'reverse_sequence',
-      reward: { type: 'coins', amount: 10000 },
+      reward: { type: 'coins', amount: 1500 },
       achievementId: 'EGG001',
       achievementName: '倒序之王',
       achievementDescription: '发现逆向思维彩蛋',
       achievementIcon: '🔄',
-      achievementReward: { type: 'coins', amount: 10000 },
+      achievementReward: { type: 'coins', amount: 1500 },
       achievementHidden: true
     });
   }
@@ -34,27 +36,21 @@ export default class EggManager {
   }
 
   checkClick(number, gameMode, level, totalNumbers) {
-    console.log('[EggManager] checkClick called:', { number, gameMode, level, totalNumbers });
     
     if (gameMode !== 'untimed' || level !== 1 || totalNumbers !== 10) {
-      console.log('[EggManager] Conditions not met, resetting sequence');
       this.reverseSequence = [];
       return null;
     }
 
     const expectedNumber = 10 - this.reverseSequence.length;
-    console.log('[EggManager] Expected number:', expectedNumber, 'Current sequence:', this.reverseSequence);
 
     if (number === expectedNumber) {
       this.reverseSequence.push(number);
-      console.log('[EggManager] Correct! Sequence now:', this.reverseSequence);
 
       if (this.reverseSequence.length === 10) {
-        console.log('[EggManager] Reverse sequence complete! Triggering egg...');
         return this.triggerEgg('reverse_king');
       }
     } else if (!this.reverseSequence.includes(number)) {
-      console.log('[EggManager] Wrong number, resetting sequence');
       this.reverseSequence = [];
     }
 
@@ -91,37 +87,17 @@ export default class EggManager {
   }
 
   saveTriggeredEggs() {
-    if (typeof wx === 'undefined' || !wx.setStorageSync) return;
-
-    try {
-      wx.setStorageSync('triggered_eggs', JSON.stringify(Array.from(this.triggeredEggs)));
-    } catch (error) {
-    }
+    writeStorage('triggered_eggs', Array.from(this.triggeredEggs));
   }
 
   loadTriggeredEggs() {
-    if (typeof wx === 'undefined' || !wx.getStorageSync) return;
-
-    try {
-      const saved = wx.getStorageSync('triggered_eggs');
-      if (saved) {
-        this.triggeredEggs = new Set(JSON.parse(saved));
-      }
-    } catch (error) {
-    }
+    const saved = readStorage('triggered_eggs');
+    if (Array.isArray(saved)) this.triggeredEggs = new Set(saved);
   }
 
   reset() {
-    this.triggeredEggs = new Set();
+    this.triggeredEggs.clear();
     this.reverseSequence = [];
-    
-    if (typeof wx !== 'undefined' && wx.removeStorageSync) {
-      try {
-        wx.removeStorageSync('triggered_eggs');
-      } catch (error) {
-      }
-    }
-    
     this.saveTriggeredEggs();
   }
 

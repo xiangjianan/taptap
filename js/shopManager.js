@@ -5,45 +5,13 @@ export default class ShopManager {
   }
 
   initProducts() {
-    this.products.set('hint_1', {
-      id: 'hint_1',
-      itemId: 'hint',
-      name: '提示道具 x1',
-      description: '获得1个提示道具',
-      icon: '💡',
-      price: 50,
-      quantity: 1
-    });
-
-    this.products.set('hint_10', {
-      id: 'hint_10',
-      itemId: 'hint',
-      name: '提示道具 x10',
-      description: '获得10个提示道具',
-      icon: '💡',
-      price: 500,
-      quantity: 10
-    });
-
-    this.products.set('hint_100', {
-      id: 'hint_100',
-      itemId: 'hint',
-      name: '提示道具 x100',
-      description: '获得100个提示道具',
-      icon: '💡',
-      price: 5000,
-      quantity: 100
-    });
-
-    this.products.set('reset_game', {
-      id: 'reset_game',
-      itemId: 'reset',
-      name: '时光倒流',
-      description: '清除所有游戏数据，回到初始状态',
-      icon: '🎭',
-      price: 1,
-      quantity: 1
-    });
+    for (const [quantity, price] of [[1, 200], [5, 900], [10, 1600]]) {
+      const id = 'hint_' + quantity;
+      this.products.set(id, {
+        id, itemId: 'hint', quantity, price,
+        name: '提示 × ' + quantity, description: '高亮目标，每局限用 1～3 次'
+      });
+    }
   }
 
   init(coinManager, itemManager) {
