@@ -1038,13 +1038,36 @@ export default class UI {
     if (!this.modalAnimation && !this.modalTargetAnimation) this.showModal = false;
   }
 
+  showMissedNumber(center) {
+    const buttons = this.modalButtons;
+    this.missedCenter = center;
+    this.showModalDialog('missedNumber', '', '', [{
+      id: 'backToResult',
+      text: '返回结算',
+      action: () => this.showModalDialog('gameFailed', '再接再厉！', '', buttons)
+    }]);
+  }
+
+  renderMissedNumber(ctx) {
+    const { x, y } = this.missedCenter;
+    const radius = Math.min(26, x - 3, this.width - x - 3);
+    ctx.fillStyle = 'rgba(14, 18, 48, 0.62)';
+    ctx.fillRect(0, 0, this.width, this.height);
+    oval(ctx, x, y, radius, radius, '#FFD550', white, 3);
+    label(ctx, String(this.roundStats.missedNumber), x, y, radius, ink, radius * 1.7, 800);
+    const width = Math.min(this.width - 48, 360);
+    this.renderModalButtons(ctx, (this.width - width) / 2, this.height - this.safeArea.bottom - 60, width);
+  }
+
   renderModal(ctx) {
     if (!this.modalAnimation) return;
     const relay = this.modalType === 'memoryResult';
     const result = relay || this.modalType === 'gameComplete' || this.modalType === 'gameFailed';
     ctx.save();
     ctx.globalAlpha = this.modalAnimation;
-    if (result) {
+    if (this.modalType === 'missedNumber') {
+      this.renderMissedNumber(ctx);
+    } else if (result) {
       this.renderResult(ctx, relay ? this.memory.phase === 'won' : this.modalType === 'gameComplete', relay);
     } else {
       const reset = this.modalType === 'resetConfirm';
@@ -1081,7 +1104,8 @@ export default class UI {
     const { currentBest, previousBest, isNewHighScore } = result;
     const record = isNewHighScore && previousBest;
     const reward = this.roundStats?.reward;
-    let headline = won ? (this.mapProgress?.next === null && reward?.first ? '全部通关！' : '第 ' + this.currentLevel + ' 关通过！') : '时间到啦';
+    let headline = won ? (this.mapProgress?.next === null && reward?.first ? '全部通关！' : '第 ' + this.currentLevel + ' 关通过！')
+      : '时间到！没找到 ' + this.roundStats?.missedNumber;
     if (relay) {
       headline = won ? (this.memory.perfectRounds === ROUND_SIZES.length ? '全对通关！' : '接力成功！')
         : '闯到第 ' + this.memory.round + ' 轮';

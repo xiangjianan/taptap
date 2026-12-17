@@ -801,7 +801,10 @@ export default class FindGameMain {
       total: this.gameManager.getTotalProgress()
     });
 
-    this.ui.roundStats = this.getRoundStats(time, scoreResult);
+    const missedNumber = this.gameManager.currentNumber;
+    const target = this.gameManager.polygons.find(p => p.number === missedNumber);
+    this.ui.roundStats = { ...this.getRoundStats(time, scoreResult), missedNumber };
+
     this.ui.showModalDialog(
       'gameFailed',
       '再接再厉！',
@@ -814,6 +817,11 @@ export default class FindGameMain {
             this.ui.hideModalImmediate();
             this.resetGame();
           }
+        },
+        {
+          id: 'review',
+          text: '查看位置',
+          action: () => this.ui.showMissedNumber(target.getCenter())
         },
         {
           id: 'menu',

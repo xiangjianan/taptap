@@ -116,6 +116,26 @@ for (const [w, h, top, bottom] of [[320, 568, 64, 0], [375, 812, 0, 0], [393, 85
   assert.equal(ui.clickedButton, null);
 
   ui.hideModalImmediate();
+  // In reverse order, the missed number is independent of the progress count.
+  ui.roundStats = { ...ui.roundStats, found: 1, total: 100, missedNumber: 99 };
+  const actions = ['tryAgain', 'review', 'menu'].map(id => ({ id, text: id }));
+  ui.showModalDialog('gameFailed', '', '', actions);
+  ui.updateModalAnimation(0.01);
+  ui.renderModal(ctx);
+  assert.ok(ctx.labels.includes('时间到！没找到 99'));
+  actions.forEach(fits);
+  ui.showMissedNumber({ x: 25, y: 144 });
+  ui.updateModalAnimation(0.01);
+  const review = context();
+  review.fillText = (text, x, y) => review.labels.push([text, x, y]);
+  ui.renderModal(review);
+  assert.deepEqual(review.labels[0], ['99', 25, 144]);
+  assert.equal(ui.modalButtons.length, 1);
+  fits(ui.modalButtons[0]);
+  ui.modalButtons[0].action();
+  assert.equal(ui.modalType, 'gameFailed');
+  assert.equal(ui.modalButtons, actions);
+  ui.hideModalImmediate();
   ui.triggerEggEffect(10000);
   ui.renderEggEffect(ctx);
   assert.ok(ctx.labels.includes('+10,000'));
