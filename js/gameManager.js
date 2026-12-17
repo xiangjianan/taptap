@@ -81,8 +81,8 @@ export default class GameManager {
     };
   }
 
-  loadBoard(count) {
-    this.polygons = this.generator.generatePolygons(count, 'normal');
+  loadBoard(count, cells) {
+    this.polygons = cells || this.generator.generatePolygons(count, 'normal');
     this.found = 0;
     this.totalNumbers = this.polygons.length;
     this.currentNumber = targetNumber(this.level, 0, this.totalNumbers);
@@ -92,11 +92,12 @@ export default class GameManager {
   clearRoundTimers() {
     this.stopTimer();
     this.eye = null;
+    this.remote = false;
     this.shuffle = null;
     this.comboManager.reset();
   }
 
-  initGame(count, level = 1, gameMode = 'timed') {
+  initGame(count, level = 1, gameMode = 'timed', cells = null) {
     this.clearRoundTimers();
     this.memory = gameMode === 'memory' ? new MemoryRelay() : null;
     this.polygonCount = this.memory ? this.memory.size : count;
@@ -112,7 +113,7 @@ export default class GameManager {
     this.gameMode = gameMode;
     this.isPaused = false;
     this.pauseStartTime = 0;
-    this.loadBoard(this.polygonCount);
+    this.loadBoard(this.polygonCount, cells);
     this.gameState = 'playing';
     this.startTime = Date.now();
     this.totalPausedDuration = 0;
@@ -425,6 +426,13 @@ export default class GameManager {
     }
 
     if (this.gameState === 'completed' && this.level.fade) this.reveal += deltaTime;
+    if (this.remote) {
+      // Only interpolate the display. The room owns timeout, shuffle and skill decisions.
+      if (!this.shuffle && this.isTimedMode() && this.gameState === 'playing') {
+        this.timeLeft = Math.max(0, this.timeLeft - deltaTime);
+      }
+      return;
+    }
     if (this.shuffle) return this.updateShuffle(deltaTime);
     if (this.gameState === 'playing') this.updateEagleEye(deltaTime);
 

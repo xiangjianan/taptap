@@ -21,17 +21,17 @@ export default class TapEffects {
     this.offset = { x: 0, y: 0 };
   }
 
-  emit(center, count = 0, wrong = false) {
+  emit(center, count = 0, wrong = false, teamColor = null) {
     const milestone = !wrong && MILESTONES.includes(count);
     const power = wrong ? 0.8 : 1.25 + Math.min(count, 20) / 40;
     const scheme = getColorScheme();
-    const color = wrong ? scheme.danger : scheme.accent;
+    const color = wrong ? scheme.danger : teamColor || scheme.accent;
     const particles = [];
     this.lastHit = wrong ? null : { ...center };
     this.hitGap = wrong ? Infinity : 0;
     this.bursts.push({
       x: center.x, y: center.y, age: 0, duration: milestone ? 0.65 : 0.48,
-      color, milestone, wrong, power, count, particles
+      color, milestone, wrong, power, count, particles, teamColor
     });
     // Bound the number of simultaneous local glow effects.
     if (this.bursts.length > MAX_BURSTS) this.bursts.shift();
@@ -78,6 +78,16 @@ export default class TapEffects {
 
   renderBurst(ctx, burst) {
     const t = burst.age / burst.duration;
+    if (burst.teamColor && !burst.wrong) {
+      ctx.save();
+      ctx.strokeStyle = burst.teamColor;
+      ctx.globalAlpha = (1 - t) * 0.95;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(burst.x, burst.y, this.reducedMotion ? 18 : 13 + 18 * t, 0, 2 * Math.PI);
+      ctx.stroke();
+      ctx.restore();
+    }
     if (burst.wrong && t < 0.5) {
       ctx.globalAlpha = (1 - t * 2) * 0.8;
       ctx.strokeStyle = burst.color;

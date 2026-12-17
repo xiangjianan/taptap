@@ -158,6 +158,16 @@ export default class AchievementManager {
         icon: '🦉'
       },
       {
+        id: 'A701', name: '最佳拍档', category: 'coop',
+        description: '与好友各找到至少 1 个数字并通关',
+        condition: { type: 'coop_win', relay: 0 }
+      },
+      {
+        id: 'A702', name: '心有灵犀', category: 'coop',
+        description: '与好友交替点对 5 个数字，保持连击并通关',
+        condition: { type: 'coop_win', relay: 5 }
+      },
+      {
         id: 'EGG001',
         name: '倒序之王',
         description: '”谢谢你玩我的游戏”',
@@ -233,6 +243,8 @@ export default class AchievementManager {
 
   checkCondition(condition, eventType, data) {
     switch (condition.type) {
+      case 'coop_win':
+        return eventType === 'coop_win' && data.bestRelay >= condition.relay;
       case 'level_complete':
         return eventType === 'level_complete' && data.level === condition.level;
 

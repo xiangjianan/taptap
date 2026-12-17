@@ -15,7 +15,7 @@ A WeChat Mini Game where you find target numbers on a board of polygons. Race th
 
 ## 🎮 How to Play
 
-Start the next level from the home screen or replay a cleared level from the map. Every run generates a fresh board. The footer shows the next target. Progress, records, skills and inventory are stored on the device.
+Open the next level from the home screen or choose an unlocked level on the map. Both show the rules and let you play solo or invite a friend. Every run generates a fresh board. The footer shows the next target. Progress, records, skills and inventory are stored on the device.
 
 | Mode | Rules |
 | --- | --- |
@@ -29,6 +29,12 @@ Start the next level from the home screen or replay a cleared level from the map
 - Clear a level for one star, make no mistakes for two, and do both without manual hints for three. Each map displays its own best rating. The second and third stars pay 200 and 500 coins once. Collecting all 24 pays another 2,000.
 - Buy hints or unlock and toggle skills under Skills. Use up to one hint in level 1, two in level 2 and three thereafter. Eagle Eye highlights the target for 2 seconds when 5 seconds or less remain in timed mode or after 10 seconds without a correct tap in free mode, up to 1, 3 or 5 times per game depending on tier, without spending hints. Combo coins are paid on completion, with none in level 1, one award in level 2 and up to 3, 5 or 10 awards on 100-cell boards by tier. Time Reward triggers at most 2 or 3 times per game by tier.
 - Previous 100-number clears unlock level 4. Unmarked clears go to the last selected mode, defaulting to Timed. Previous 50-cell scores are archived separately. Their stars carry over, while the 35-cell board has its own records.
+
+### Friend co-op
+
+Invite a friend from an unlocked level or the pause dialog. Play all eight levels in Timed or Free mode on a shared board. The host controls hints and receives map progress. Both players can tap, build a combo, earn co-op badges and opt into the next round. First clears are shared with solo play, while best times are tracked separately.
+
+Run `npm --prefix server ci` and `npm --prefix server run preview` with Node.js 22.12+ for a two-window preview. See [server setup](server/README.md) for WebSocket deployment and the opt-in WeChat friend leaderboard. Both players use the same public WSS service automatically. Only local browser previews use the local service.
 
 ### Memory Relay
 

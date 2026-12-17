@@ -44,18 +44,19 @@ class ModeProgress {
     return !!LEVELS[id - 1] && (id === this.next || !!this.records[id]?.stars);
   }
 
-  complete(id, { time, errors, hintsUsed, maxCombo, comboCoins = 0 }) {
+  complete(id, { time, errors, hintsUsed, maxCombo, comboCoins = 0, coop = false }) {
     const level = LEVELS[id - 1];
     const old = this.records[id] || {};
     const previous = old.stars || 0;
     const first = !previous;
     const stars = errors ? 1 : hintsUsed ? 2 : 3;
-    this.records[id] = {
-      ...old, stars: Math.max(previous, stars),
-      bestTime: Math.min(old.bestTime ?? Infinity, time),
-      errors: Math.min(old.errors ?? Infinity, errors),
-      maxCombo: Math.max(old.maxCombo || 0, maxCombo)
+    const best = coop ? old.coop || {} : old;
+    const stats = {
+      bestTime: Math.min(best.bestTime ?? Infinity, time),
+      errors: Math.min(best.errors ?? Infinity, errors),
+      maxCombo: Math.max(best.maxCombo || 0, maxCombo)
     };
+    this.records[id] = { ...old, stars: Math.max(previous, stars), ...(coop ? { coop: stats } : stats) };
     const starBonus = (previous < 2 && stars >= 2 ? 200 : 0) + (previous < 3 && stars === 3 ? 500 : 0);
     const perfectBonus = previous < 3 && this.stars === LEVELS.length * 3 ? 2000 : 0;
     const base = first ? level.first : level.replay;

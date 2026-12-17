@@ -31,7 +31,7 @@ export default class ScoreManager {
    * @returns {{ isNewHighScore: boolean, previousBest: object|null, currentBest: object|null, rank: number }}
    */
   recordScore(level, numbersFound, timeSpent, mode = 'timed') {
-    if (level !== 'memory' && (!LEVELS[level - 1] || !['timed', 'untimed'].includes(mode))) {
+    if (level !== 'memory' && (!LEVELS[level - 1] || !['timed', 'untimed', 'coop_timed', 'coop_untimed'].includes(mode))) {
       return { isNewHighScore: false, previousBest: null, currentBest: null, rank: -1 };
     }
 

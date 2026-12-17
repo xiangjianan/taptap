@@ -1,4 +1,5 @@
 {
+  "openDataContext": "openDataContext",
   "deviceOrientation": "portrait",
   "lazyCodeLoading": "requiredComponents",
   "networkTimeout": {

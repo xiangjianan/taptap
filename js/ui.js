@@ -1,6 +1,6 @@
 import { scoreKey } from './scoreManager.js';
 import { LEVELS } from './levels.js';
-import { mapLayout, renderMap, stars } from './levelMap.js';
+import { mapLayout, renderLevelDetail, renderMap, stars } from './levelMap.js';
 import { getColorScheme, MEMORY_COVER } from './constants/colors.js';
 import { ROUND_SIZES, RELAY_TOTAL, MAX_HEARTS } from './memoryRelay.js';
 import TapEffects from './tapEffects.js';
@@ -184,6 +184,10 @@ export default class UI {
     return this.campaign?.[this.gameMode];
   }
 
+  get levelPanelOpen() {
+    return this.showMap || !!this.mapDetail;
+  }
+
   get activeMode() {
     return MODES.find(m => m.id === this.gameMode) || MODES[0];
   }
@@ -303,7 +307,7 @@ export default class UI {
   }
 
   hasForegroundPanel() {
-    return this.showMap || this.showShop || this.showSkills || this.showAchievements || this.showScoreHistory || this.showInstructions || this.showModal;
+    return this.levelPanelOpen || this.showShop || this.showSkills || this.showAchievements || this.showScoreHistory || this.showInstructions || this.showModal;
   }
 
   updateAchievementNotifications(deltaTime) {
@@ -516,7 +520,7 @@ export default class UI {
       ctx.save();
       ctx.globalAlpha = ft.alpha;
       ctx.fillStyle = ft.color;
-      ctx.font = 'bold 32px "Arial Black", Arial, sans-serif';
+      ctx.font = (this.coop && ft.source === 'tap' ? 'bold 16px' : 'bold 32px') + ' "Arial Black", Arial, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(ft.text, ft.x, ft.y + ft.offsetY);
@@ -643,7 +647,7 @@ export default class UI {
     const next = this.mapProgress ? this.mapProgress.next : 1;
     const buttons = [{
       id: 'start', text: this.gameMode === 'memory' ? '开始接力' : !next ? '选择关卡' : next === 1 ? '开始闯关' : '继续闯关',
-      x: margin, y: startY, width, height: startButtonHeight, action: () => this.onStartGame()
+      x: margin, y: startY, width, height: startButtonHeight, action: () => this.selectNextLevel()
     }, ...links.map(([id, text, symbol, action], i) => ({
       id, text, icon: symbol, action,
       x: margin + i * step, y: navY, width: step - 8, height: navHeight
@@ -664,14 +668,24 @@ export default class UI {
     this.mapAge = 0;
   }
 
+  selectNextLevel() {
+    if (this.gameMode === 'memory' || !this.mapProgress) return this.onStartGame();
+    const next = this.mapProgress.next;
+    if (next) this.mapDetail = LEVELS[next - 1];
+    else if (this.showMap) this.showMap = false;
+    else this.openMap();
+  }
+
   handleMapClick(x, y) {
     const button = this.panelButtonAt(x, y);
     if (!button) return true;
     this.playClickFeedback(button.level ? 'tab' : button.id === 'detailPlay' || button.id === 'mapPlay' ? 'start' : 'menu');
     if (button.level) this.mapDetail = button.level;
+    else if (button.id === 'invite') this.onInvite(this.mapDetail.id);
     else if (button.id === 'detailClose') this.mapDetail = null;
-    else if (button.id === 'mapBack' || (button.id === 'mapPlay' && !this.mapProgress.next)) this.showMap = false;
-    else this.onStartGame(this.mapDetail?.id || this.mapProgress.next);
+    else if (button.id === 'mapBack') this.showMap = false;
+    else if (button.id === 'mapPlay') this.selectNextLevel();
+    else if (button.id === 'detailPlay') this.onStartGame(this.mapDetail.id);
     return true;
   }
 
@@ -708,7 +722,7 @@ export default class UI {
   }
 
   panelButtonAt(x, y) {
-    if (this.showMap) return mapLayout(this).buttons.find(b => this.isPointInButton(x, y, b));
+    if (this.levelPanelOpen) return mapLayout(this).buttons.find(b => this.isPointInButton(x, y, b));
     const panel = this.getPanelLayout(this.showInstructions);
     if (this.isPointInButton(x, y, panel.button)) return panel.button;
     if (this.showSkills || this.showShop) {
@@ -853,7 +867,7 @@ export default class UI {
       return this.handleModalClick(x, y);
     }
 
-    if (this.showMap) return this.handleMapClick(x, y);
+    if (this.levelPanelOpen) return this.handleMapClick(x, y);
     if (this.showShop || this.showSkills) {
       return this.handleSkillsClick(x, y);
     }
@@ -864,13 +878,20 @@ export default class UI {
         const tab = this.getScoreTabs(layout.x, layout.y, layout.width, layout.mobile)
           .find(item => this.isPointInButton(x, y, item));
         if (tab) {
+          if (tab.id === 'friends') {
+            this.onFriends?.(this.scoreMode, this.scoreLevel);
+            return true;
+          }
           if (tab.step) {
             const index = this.scoreLevel - 1 + tab.step;
             this.scoreLevel = 1 + (index + LEVELS.length) % LEVELS.length;
+          } else if (tab.id === 'coop') {
+            this.showCoopScores = !this.showCoopScores;
           } else if (tab.id !== 'legacy' && tab.id !== this.scoreMode) {
             this.scoreMode = tab.id;
             this.scoreLevel = this.lastScoreLevel();
           }
+          if (!tab.step && tab.id !== 'coop') this.showCoopScores = false;
           this.showOldScores = tab.id === 'legacy';
           this.scoreHistoryScrollOffset = 0;
           this.scoreHistoryScrollVelocity = 0;
@@ -1073,14 +1094,20 @@ export default class UI {
       const reset = this.modalType === 'resetConfirm';
       const available = this.height - this.safeArea.top - this.safeArea.bottom;
       const w = Math.min(this.width - 32, 372);
-      const h = Math.min(available - 24, reset ? 460 : 294);
+      const coopResult = this.modalType === 'coopResult';
+      const rank = this.modalType === 'coopRank';
+      const h = Math.min(available - 24, rank ? 448 : reset ? 460 : coopResult ? 374 : 294);
       const cx = this.width / 2;
       const x = cx - w / 2;
       const y = this.safeArea.top + (available - h) / 2;
       ctx.fillStyle = 'rgba(14, 18, 48, 0.57)';
       ctx.fillRect(0, 0, this.width, this.height);
       pill(ctx, x, y, w, h, 28, white);
-      if (reset) {
+      if (rank) {
+        label(ctx, this.modalTitle, cx, y + 34, 21, ink, w - 36);
+        label(ctx, this.modalMessage, cx, y + 66, 14, muted, w - 36);
+        ctx.drawImage(this.rankCanvas, x + 18, y + 82, w - 36, h - 227);
+      } else if (reset) {
         label(ctx, '重置游戏数据', cx, y + 36, 22, '#BA1E42');
         const lines = this.modalMessage.split('\n');
         const step = (h - 208) / lines.length;
@@ -1088,9 +1115,18 @@ export default class UI {
       } else {
         const color = this.activeMode.color;
         oval(ctx, cx, y + 44, 24, 24, color);
-        icon(ctx, this.modalType === 'settings' ? 'settings' : 'pause', cx, y + 44, 26, white);
+        const symbol = this.modalType === 'settings' ? 'settings' : this.modalType.startsWith('coop') ? 'friends' : 'pause';
+        icon(ctx, symbol, cx, y + 44, 26, white);
         label(ctx, this.modalTitle, cx, y + 99, 25, ink, w - 38, 700);
         label(ctx, this.modalMessage, cx, y + 131, 15, muted, w - 36, 400);
+        if (coopResult) {
+          const s = this.coopSummary;
+          label(ctx, s.found + ' / ' + s.total + '  ·  ' + s.elapsed.toFixed(2) + ' 秒  ·  最高 ' + s.maxCombo + ' 连击',
+            cx, y + 165, 16, ink, w - 32);
+          const relay = s.bestRelay >= 2 ? '默契接力 ×' + s.bestRelay : '第 ' + s.level + ' 关';
+          label(ctx, relay + '  ·  ' + (s.coins ? '通关 +' + s.coins + ' 金币' : LEVELS[s.level - 1].name),
+            cx, y + 201, 18, color, w - 32);
+        }
       }
       this.renderModalButtons(ctx, x + 20, y + h - 133, w - 40);
     }
@@ -1176,7 +1212,7 @@ export default class UI {
       const danger = button.id === 'confirm' || button.id === 'reset';
       const w = !primary && split ? (width - 12) / 2 : width;
       const left = index === 2 ? x + w + 12 : x;
-      const top = primary ? y : y + 64;
+      const top = this.modalButtons.length === 1 && this.modalType.startsWith('coop') ? y + 32 : primary ? y : y + 64;
       const h = primary ? 54 : 48;
       Object.assign(button, { x: left, y: top, width: w, height: h });
       const fill = danger ? '#FDE9EF' : primary ? this.activeMode.color : cloud;
@@ -1199,6 +1235,11 @@ export default class UI {
     for (const button of this.modalButtons) {
       if (x >= button.x && x <= button.x + button.width &&
           y >= button.y && y <= button.y + button.height) {
+        if (button.immediate) {
+          this.playClickFeedback('tab');
+          button.action();
+          return true;
+        }
         this.clickedButton = button.id;
         this.clickAnimation = 1;
         this.playClickFeedback();
@@ -1257,6 +1298,7 @@ export default class UI {
       else if (this.showScoreHistory) this.renderScoreHistory(ctx);
       else if (this.showInstructions) this.renderInstructions(ctx);
       else this.renderButtons(ctx);
+      if (this.mapDetail) renderLevelDetail(ctx, this);
     } else {
       this.hoveredButton = null;
       this.renderGameUI(ctx, currentNumber, totalNumbers, timeLeft);
@@ -1333,7 +1375,8 @@ export default class UI {
     const margin = this.width < 360 ? 10 : isMobile ? 15 : 24;
     const size = isMobile ? 44 : 50;
     const y = (this.safeArea.top + headerHeight) / 2 + 1;
-    this.headerButtons = ['menu', 'refresh'].map((id, i) => ({
+    const guest = this.coop && !this.coop.host;
+    this.headerButtons = (this.coop ? ['menu'] : ['menu', 'refresh']).map((id, i) => ({
       id, x: margin + i * (size + 8), y: y - size / 2, width: size, height: size,
       action: i ? this.onRefreshGame : this.onBackToMenu
     }));
@@ -1348,7 +1391,7 @@ export default class UI {
     const w = Math.min(isMobile ? 146 : 180, coinX - left - 4);
     const cx = Math.max(left + w / 2, this.width / 2);
     const pause = { id: 'pause', x: cx - w / 2, y: y - size / 2, width: w, height: size };
-    this.headerButtons.push(pause);
+    if (!guest) this.headerButtons.push(pause);
     const timed = this.gameMode === 'timed';
     const color = timed && timeLeft <= 5 ? this.getScheme().danger : ink;
     this.renderRewardHighlight(ctx, 'time', pause);
@@ -1358,7 +1401,7 @@ export default class UI {
     const font = timed ? Math.min(w * 0.21, 30) : isMobile ? 17 : 20;
     const offset = this.memory ? -4 : 0;
     const labelWidth = Math.min(w - 32, timed ? text.length * font * 0.57 : font * (this.memory ? 4.6 : 3));
-    icon(ctx, 'pause', cx - labelWidth / 2 - 4, y + offset, timed ? 23 : 20, this.activeMode.color);
+    if (!guest) icon(ctx, 'pause', cx - labelWidth / 2 - 4, y + offset, timed ? 23 : 20, this.activeMode.color);
     label(ctx, text, cx + 10, y + offset, font, color, labelWidth, 700);
     if (this.memory) {
       const { round, hearts } = this.memory;
@@ -1372,6 +1415,16 @@ export default class UI {
         const pulse = (i === hearts || i === hearts - 1) ? this.heartPulse : 0;
         icon(ctx, 'heart', coinX + spacing * (i + 0.5), y, spacing * (1 + pulse * 0.18), i < hearts ? '#FF5076' : '#D8DBE8');
       }
+      return;
+    }
+    if (this.coop) {
+      const { mine, other, online } = this.coop;
+      const x = margin + size + 25;
+      icon(ctx, 'friends', x, y, 24, this.activeMode.color);
+      oval(ctx, x + 11, y - 9, 4, 4, online ? '#06A377' : muted);
+      const mid = coinX + coinW / 2;
+      label(ctx, '我  ' + mine, mid, y - 10, 14, this.activeMode.color, coinW);
+      label(ctx, (online ? '好友  ' : '离线  ') + other, mid, y + 10, 14, online ? '#BF2669' : muted, coinW);
       return;
     }
     const drop = this.rewardNotifications[0];
@@ -1453,13 +1506,10 @@ export default class UI {
 
     const limit = LEVELS[this.currentLevel - 1].hints;
     const hint = { id: 'hint', x: margin, y: y - 22, width: 78, height: 44 };
-    this.headerButtons.push(hint);
-    const hasHint = this.hintCount > 0 && this.hintsUsed < limit;
-    buttonFace(ctx, hint.x, hint.y, hint.width, hint.height, white, hasHint && this.isPressed(hint), 22);
-    this.renderRewardHighlight(ctx, 'hint', hint);
-    icon(ctx, 'hint', margin + 17, y, 22 + (this.reducedMotion ? 0 : 4 * this.hintButtonAnimation), hasHint ? ink : muted);
-    label(ctx, (limit - this.hintsUsed) + '/' + limit, margin + 50, y - 7, 15, hasHint ? ink : muted, 40);
-    label(ctx, '库存 ' + this.hintCount, margin + 50, y + 9, 10, muted, 42);
+    if (this.coop && !this.coop.host) {
+      label(ctx, '协助中', margin + 39, y - 8, 16, this.activeMode.color);
+      label(ctx, '房主可提示', margin + 39, y + 11, 11, muted);
+    } else this.renderHintButton(ctx, hint, limit);
     const w = Math.min(420, targetX - margin - hint.width - 16);
     const x = (targetX + margin + hint.width - w) / 2;
     const combo = this.comboData.count >= 2 && this.gameState === 'playing';
@@ -1469,6 +1519,17 @@ export default class UI {
     const fill = Math.min(w, w * this.displayProgress);
     pill(ctx, x, y + 10, w, 6, 3, '#DCDFEB');
     if (fill > 0) pill(ctx, x, y + 10, fill, 6, 3, this.activeMode.color);
+  }
+
+  renderHintButton(ctx, hint, limit) {
+    const margin = hint.x, y = hint.y + 22;
+    this.headerButtons.push(hint);
+    const hasHint = this.hintCount > 0 && this.hintsUsed < limit;
+    buttonFace(ctx, hint.x, hint.y, hint.width, hint.height, white, hasHint && this.isPressed(hint), 22);
+    this.renderRewardHighlight(ctx, 'hint', hint);
+    icon(ctx, 'hint', margin + 17, y, 22 + (this.reducedMotion ? 0 : 4 * this.hintButtonAnimation), hasHint ? ink : muted);
+    label(ctx, (limit - this.hintsUsed) + '/' + limit, margin + 50, y - 7, 15, hasHint ? ink : muted, 40);
+    label(ctx, '库存 ' + this.hintCount, margin + 50, y + 9, 10, muted, 42);
   }
 
   // Drawing and hit testing use the same safe-area bounds, including the wx capsule.
@@ -1546,7 +1607,7 @@ export default class UI {
 
   renderAchievementsList(ctx, modalX, modalY, modalWidth, modalHeight, isMobile) {
     const achievements = this.achievementsData;
-    const badges = { speed: 'timed', combo: 'lightning', mode: 'untimed', persistence: 'heart', beginner: 'book' };
+    const badges = { coop: 'friends', speed: 'timed', combo: 'lightning', mode: 'untimed', persistence: 'heart', beginner: 'book' };
 
     if (!achievements || achievements.length === 0) return;
 
@@ -1762,6 +1823,11 @@ export default class UI {
     const margin = isMobile ? 12 : 20;
     const gap = 6;
     const tabs = MODES.map(m => ({ id: m.id, label: m.label }));
+    if (this.scoreMode !== 'memory' && (this.onInvite || this.showCoopScores ||
+        this.scoreHistoryData[scoreKey(this.scoreLevel, 'coop_' + this.scoreMode)]?.length)) {
+      tabs.push({ id: 'coop', label: '双人' });
+      if (this.onFriends) tabs.push({ id: 'friends', label: '好友榜' });
+    }
     if (this.scoreMode !== 'memory' && this.scoreHistoryData[scoreKey(this.scoreLevel, this.scoreMode, true)]?.length) {
       tabs.push({ id: 'legacy', label: this.scoreLevel === 2 ? '旧版50格' : '旧版' });
     }
@@ -1784,18 +1850,19 @@ export default class UI {
         if (tab.step > 0) {
           const name = this.showOldScores && this.scoreLevel === 2 ? (this.scoreMode === 'timed' ? '限时 50 格' : '自由 50 格')
             : LEVELS[this.scoreLevel - 1].name;
-          label(ctx, '第 ' + this.scoreLevel + ' 关  ·  ' + name, this.width / 2, tab.y + 22, 16, ink);
+          const prefix = this.showCoopScores ? (this.scoreMode === 'timed' ? '限时双人' : '自由双人') + '  ·  ' : '';
+          label(ctx, prefix + '第 ' + this.scoreLevel + ' 关  ·  ' + name, this.width / 2, tab.y + 22, 16, ink, modalWidth - 125);
         }
         continue;
       }
-      const active = (this.showOldScores ? 'legacy' : this.scoreMode) === tab.id;
+      const active = (this.showOldScores ? 'legacy' : this.showCoopScores ? 'coop' : this.scoreMode) === tab.id;
       const cy = buttonFace(ctx, tab.x, tab.y, tab.width, tab.height, active ? ink : cloud, false, 22);
       label(ctx, tab.label, tab.x + tab.width / 2, cy, isMobile ? 14 : 16, active ? white : muted, tab.width - 8);
     }
   }
 
   renderScoreHistoryList(ctx, modalX, modalY, modalWidth, modalHeight, isMobile) {
-    const key = scoreKey(this.scoreLevel, this.scoreMode, this.showOldScores);
+    const key = scoreKey(this.scoreLevel, (this.showCoopScores ? 'coop_' : '') + this.scoreMode, this.showOldScores);
     const scores = this.scoreHistoryData[key] || [];
     const listStartY = modalY + (isMobile ? 126 : 142) + (this.scoreMode === 'memory' ? 0 : 42);
     const listEndY = modalY + modalHeight - (isMobile ? 80 : 90);

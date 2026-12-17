@@ -1,3 +1,4 @@
+import CoopController from './coopController.js';
 import Campaign, { LEVELS } from './levels.js';
 import { readStorage, writeStorage } from './storage.js';
 import { SCREEN_WIDTH, SCREEN_HEIGHT, getContext, getCanvas, SAFE_AREA } from './render';
@@ -138,11 +139,13 @@ export default class FindGameMain {
 
     this.ui.setCoins(this.coinManager.getCoins());
 
+    this.coop = new CoopController(this);
     this.setupEventListeners();
     this.setupUICallbacks();
     this.setupLifecycleListeners();
 
     this.ui.initMenu();
+    this.coop.launch();
 
     this.loop = this.loop.bind(this);
     this.startLoop();
@@ -153,6 +156,10 @@ export default class FindGameMain {
       wx.onHide(() => {
         this.soundManager.stopAll();
         this.ui.cancelHomePress();
+        if (this.coop.client) {
+          this.coop.pause();
+          return;
+        }
         if (this.gameManager.gameState === 'playing') {
           this.gameManager.pauseTimer();
           this.ui.isPaused = true;
@@ -160,7 +167,9 @@ export default class FindGameMain {
         }
       });
       
-      wx.onShow(() => {
+      wx.onShow(options => {
+        this.lastFrameTime = Date.now();
+        if (this.coop.offer(options?.query?.coop) || this.coop.client || this.ui.showModal) return;
         if (this.gameManager.isTimerPaused()) {
           this.showResumeDialog();
         }
@@ -234,7 +243,9 @@ export default class FindGameMain {
             this.clearSavedGameState();
             this.resetGame();
           }
-        }
+        },
+        ...(this.ui.onInvite && !this.gameManager.memory && !this.gameManager.shuffle
+          ? [{ id: 'assist', text: '邀请好友帮忙', action: () => this.ui.onInvite() }] : [])
       ]
     );
   }
@@ -377,6 +388,11 @@ export default class FindGameMain {
     };
 
     this.ui.onBackToMenu = () => {
+      if (this.coop.client) {
+        if (this.coop.role === 'host') this.coop.pause();
+        else this.coop.cancel();
+        return;
+      }
       this.backToMenu();
     };
     
@@ -431,6 +447,9 @@ export default class FindGameMain {
     };
     
     this.ui.onTogglePause = () => {
+      if (this.coop.client) return this.coop.pause();
+      this.gameManager.updateTimer();
+      if (this.gameManager.gameState !== 'playing') return;
       if (this.gameManager.currentNumber > this.gameManager.totalNumbers || this.gameManager.memory?.phase === 'lost') return;
       if (this.gameManager.pauseTimer()) {
         this.ui.isPaused = true;
@@ -635,7 +654,8 @@ export default class FindGameMain {
     if (this.ui.handleClick(x, y)) return;
 
     if (this.gameManager.gameState === 'playing') {
-      this.gameManager.handleClick(x, y);
+      if (this.coop.client) this.coop.tap(x, y);
+      else this.gameManager.handleClick(x, y);
     }
   }
 
@@ -973,7 +993,8 @@ export default class FindGameMain {
   }
 
   openAchievements() {
-    this.ui.achievementsData = this.achievementManager.getAllAchievements();
+    this.ui.achievementsData = this.achievementManager.getAllAchievements()
+      .filter(a => a.category !== 'coop' || a.unlocked || this.coop.endpoint);
   }
 
   closeAchievements() {
@@ -981,7 +1002,8 @@ export default class FindGameMain {
   }
 
   useHint() {
-    this.gameManager.useHint();
+    if (this.coop.client) this.coop.hint();
+    else this.gameManager.useHint();
   }
 
   openShop() {
@@ -1029,6 +1051,7 @@ export default class FindGameMain {
     this.ui.scoreMode = this.ui.gameMode;
     this.ui.scoreLevel = this.ui.lastScoreLevel();
     this.ui.showOldScores = false;
+    this.ui.showCoopScores = false;
     this.ui.scoreHistoryScrollOffset = 0;
     this.ui.scoreHistoryScrollVelocity = 0;
     this.ui.scoreHistoryIsTouching = false;

@@ -97,6 +97,14 @@ export function icon(ctx, name, x, y, size, color = ink) {
       line(-3, -9, -3, 6);
       line(3, -6, 3, 9);
       break;
+    case 'friends':
+      ring(-3, -4, 4);
+      ctx.beginPath();
+      ctx.arc(-3, 10, 7, Math.PI, TAU);
+      paint(ctx, null, color, stroke);
+      curve(ctx, 4, -8, 12, -4, 4, 0, color, stroke);
+      curve(ctx, 6, 3, 11, 4, 11, 10, color, stroke);
+      break;
     case 'menu':
       line(3.5, -8, -4.5, 0, 3.5, 8);
       break;

@@ -43,6 +43,22 @@ export default class ShareManager {
     }));
   }
 
+  inviteFriend(room, level, found, total) {
+    const query = 'coop=' + room;
+    if (typeof wx !== 'undefined') {
+      wx.shareAppMessage({
+        title: found ? '已经找到 ' + found + '/' + total + ' 个数字，快来帮我！'
+          : '一起挑战第 ' + level + ' 关，看看咱俩的默契！',
+        query, toCurrentGroup: false, imageUrl: this._getRandomImage()
+      });
+      return;
+    }
+    const link = location.origin + location.pathname + '#' + query;
+    const manual = () => window.prompt('复制链接发给好友', link);
+    if (!navigator.clipboard?.writeText) return manual();
+    return navigator.clipboard.writeText(link).then(() => true, manual);
+  }
+
   shareAppMessage(title) {
     if (typeof wx === 'undefined' || !wx.shareAppMessage) return;
     wx.shareAppMessage({

@@ -1,0 +1,24 @@
+[Unit]
+Description=Find100 co-op rooms
+After=network.target
+
+[Service]
+User=find100
+Group=find100
+WorkingDirectory=/opt/find100-coop
+ExecStart=/usr/local/bin/node --max-old-space-size=64 /opt/find100-coop/rooms.mjs
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=4386
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full
+UMask=0077
+LimitNOFILE=768
+MemoryLimit=144M
+Restart=on-failure
+RestartSec=4
+
+[Install]
+WantedBy=multi-user.target

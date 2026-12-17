@@ -40,6 +40,16 @@ for (const mode of ['timed', 'untimed']) {
   assert.equal(new Campaign()[mode].next, null);
   assert.equal(campaign[mode].stars, 24);
   assert.equal(campaign.complete(8, mode, stats).coins, 800);
+  const ui = new UI(393, 852);
+  ui.campaign = campaign;
+  ui.setGameMode(mode);
+  ui.initMenu();
+  assert.equal(ui.buttons[0].text, '选择关卡');
+  ui.buttons[0].action();
+  assert.ok(ui.showMap && !ui.mapDetail);
+  const play = mapLayout(ui).play;
+  ui.handleClick(play.x + 10, play.y + 10);
+  assert.equal(ui.hasForegroundPanel(), false);
 }
 campaign.reset();
 assert.equal(new Campaign().timed.stars, 0);
@@ -102,6 +112,8 @@ for (const [width, height, top, bottom] of [[320, 568, 64, 0], [393, 852, 89, 34
   ui.campaign = campaign;
   ui.initMenu();
   const started = [];
+  const invites = [];
+  ui.onInvite = level => invites.push(level);
   ui.onGameStart = (n, level) => started.push([n, level]);
   const press = b => {
     const x = b.x + b.width / 2, y = b.y + b.height / 2;
@@ -111,9 +123,33 @@ for (const [width, height, top, bottom] of [[320, 568, 64, 0], [393, 852, 89, 34
   const map = ui.buttons.find(b => b.id === 'map');
   assert.ok(map.y >= ui.buttons[0].y + ui.buttons[0].height && map.y + map.height <= ui.buttons[1].y);
   ui.buttons[0].action();
-  assert.deepEqual(started.pop(), [100, 4]);
+  assert.equal(started.length, 0);
+  assert.equal(ui.mapDetail, LEVELS[3]);
+  assert.equal(ui.showMap, false);
+  assert.ok(ui.hasForegroundPanel());
+  const detail = mapLayout(ui);
+  assert.deepEqual(detail.buttons.map(b => b.id), ['detailPlay', 'invite', 'detailClose']);
+  const sound = ui.soundEnabled;
+  press(ui.soundButton);
+  assert.equal(ui.soundEnabled, sound);
+  assert.equal(ui.mapDetail, LEVELS[3]);
+  press(detail.invite);
+  assert.deepEqual(invites, [4]);
+  assert.equal(started.length, 0);
+  press(detail.close);
+  assert.equal(ui.hasForegroundPanel(), false);
   map.action();
   const layout = mapLayout(ui);
+  press(layout.play);
+  assert.equal(ui.mapDetail, LEVELS[3]);
+  assert.deepEqual(mapLayout(ui).buttons, detail.buttons);
+  press(layout.close);
+  assert.ok(ui.showMap && !ui.mapDetail);
+  press(layout.nodes[3]);
+  assert.deepEqual(mapLayout(ui).buttons, detail.buttons);
+  press(layout.enter);
+  assert.deepEqual(started.pop(), [100, 4]);
+  press(layout.close);
   assert.equal(layout.nodes.length, 8);
   for (const b of layout.buttons) {
     assert.ok(b.x >= 0 && b.y >= top && b.x + b.width <= width && b.y + b.height <= height - bottom);
@@ -137,14 +173,21 @@ for (const [width, height, top, bottom] of [[320, 568, 64, 0], [393, 852, 89, 34
   assert.equal(ui.mapProgress.cleared, 0);
   assert.equal(ui.mapProgress.stars, 0);
   ui.buttons[0].action();
+  assert.equal(started.length, 0);
+  assert.equal(ui.mapDetail, LEVELS[0]);
+  press(mapLayout(ui).enter);
   assert.deepEqual(started.pop(), [10, 1]);
   ui.onStartGame(4);
   assert.equal(started.length, 0);
   ui.onSelectMode('timed');
   assert.equal(ui.buttons[0].text, '继续闯关');
   assert.equal(campaign.timed.next, 4);
+  ui.onSelectMode('memory');
+  ui.buttons[0].action();
+  assert.equal(ui.mapDetail, null);
+  assert.deepEqual(started.pop(), [4, 1]);
 }
-console.log('Map: safe areas, locked previews, direct start and replay passed');
+console.log('Campaign: shared home and map level choices, safe areas, locked previews and replay passed');
 
 // Advance the round clock explicitly so a slow test worker cannot change the score.
 let now = 10000;

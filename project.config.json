@@ -104,6 +104,10 @@
         "type": "folder"
       },
       {
+        "value": "server",
+        "type": "folder"
+      },
+      {
         "value": "test",
         "type": "folder"
       },

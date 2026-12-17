@@ -1,0 +1,19 @@
+{
+  "name": "find100-coop",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "start": "node start.mjs",
+    "preview": "node start.mjs --preview",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.23.3"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

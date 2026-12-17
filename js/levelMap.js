@@ -57,10 +57,15 @@ export function mapLayout(ui) {
   const box = { x, y: (bottom + top - detailHeight) / 2, width: w, height: detailHeight };
   const close = { id: 'detailClose', x: x + 20, y: box.y + detailHeight - 64, width: w - 40, height: 46 };
   const enter = { ...close, id: 'detailPlay', y: close.y - 55 };
+  const invite = ui.onInvite ? { ...enter, id: 'invite', width: (enter.width - 10) / 2 } : null;
+  if (invite) {
+    enter.width = invite.width;
+    invite.x = enter.x + enter.width + 10;
+  }
   const buttons = ui.mapDetail
-    ? mapProgress.canPlay(ui.mapDetail.id) ? [enter, close] : [close]
+    ? mapProgress.canPlay(ui.mapDetail.id) ? [enter, invite, close].filter(Boolean) : [close]
     : [back, play, ...nodes];
-  return { top, start, compact, cx, w, x, radius, back, play, nodes, buttons, box, enter, close };
+  return { top, start, compact, cx, w, x, radius, back, play, nodes, buttons, box, enter, invite, close };
 }
 
 export function renderMap(ctx, ui) {
@@ -137,15 +142,16 @@ export function renderMap(ctx, ui) {
   bunny(ctx, bx - (origin.side * (1 - t) + target.side * t) * (r + 27), by + 14 - 4 * Math.abs(Math.sin(time * 3)),
     Math.min(0.26, r / 113), { time, mood: next ? 'search' : 'won' });
   face(ui, ctx, play, next ? '挑战第 ' + next + ' 关  ·  ' + target.level.name : '全部通关  ·  返回首页', color);
-  if (ui.mapDetail) renderDetail(ctx, ui, layout);
+  if (ui.mapDetail) renderLevelDetail(ctx, ui, layout);
   ctx.restore();
 }
 
-function renderDetail(ctx, ui, { cx, box, close, enter }) {
+export function renderLevelDetail(ctx, ui, { cx, box, close, enter, invite } = mapLayout(ui)) {
   const { x, y, width: w, height: h } = box;
   const { mapDetail: level, mapProgress, activeMode } = ui;
   const record = mapProgress.records[level.id];
   const open = mapProgress.canPlay(level.id);
+  ctx.save();
   ctx.fillStyle = 'rgba(14, 18, 48, 0.55)';
   ctx.fillRect(0, 0, ui.width, ui.height);
   pill(ctx, x, y, w, h, 28, white);
@@ -165,13 +171,19 @@ function renderDetail(ctx, ui, { cx, box, close, enter }) {
     } else if (record?.legacyTime != null) {
       summary = (level.id === 2 ? '旧版 50 格最佳 ' : '旧版最佳 ') + record.legacyTime.toFixed(2) + ' 秒';
     }
+    if (record?.coop) {
+      summary = (record.bestTime != null ? '单人 ' + record.bestTime.toFixed(2) + ' 秒  ·  ' : '') +
+        '双人最快 ' + record.coop.bestTime.toFixed(2) + ' 秒';
+    }
     text(summary, 6.93, 14);
     text((record ? '重玩 +' + level.replay : '首通 +' + level.first) + ' 金币', 8.1, 16, '#007969');
     face(ui, ctx, enter, record ? '重新挑战' : '开始挑战', activeMode.color);
+    if (invite) face(ui, ctx, invite, '邀请好友', lime, ink);
   } else {
     icon(ctx, 'lock', cx, y + 6.33 * line, 30, muted);
     text('请先通过第 ' + mapProgress.next + ' 关', 7.6, 16, ink);
     text('首通 +' + level.first + ' 金币', 8.82, 15, '#007969');
   }
-  face(ui, ctx, close, '返回地图', paper, ink);
+  face(ui, ctx, close, ui.showMap ? '返回地图' : '返回首页', paper, ink);
+  ctx.restore();
 }
