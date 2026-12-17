@@ -27,7 +27,7 @@ Start the next level from the home screen or replay a cleared level from the map
 
 - Find 10, 35 and 100 numbers in the first three levels. Cleared marks fade in level 4. Count backwards in level 5 and alternate from both ends in level 6. Level 7 shuffles the remaining numbers after every 20 finds. Level 8 combines alternating targets with fading marks.
 - Clear a level for one star, make no mistakes for two, and do both without manual hints for three. Each map displays its own best rating. The second and third stars pay 200 and 500 coins once. Collecting all 24 pays another 2,000.
-- Buy hints or unlock and toggle skills under Skills. Use up to one hint in level 1, two in level 2 and three thereafter. Eagle Eye highlights a region without spending a hint. Combo coins are paid on completion, up to zero, one and three times respectively.
+- Buy hints or unlock and toggle skills under Skills. Use up to one hint in level 1, two in level 2 and three thereafter. Eagle Eye highlights the target for 2 seconds when 5 seconds or less remain in timed mode or after 10 seconds without a correct tap in free mode, up to 1, 3 or 5 times per game depending on tier, without spending hints. Combo coins are paid on completion, with none in level 1, one award in level 2 and up to 3, 5 or 10 awards on 100-cell boards by tier. Time Reward triggers at most 2 or 3 times per game by tier.
 - Previous 100-number clears unlock level 4. Unmarked clears go to the last selected mode, defaulting to Timed. Previous 50-cell scores are archived separately. Their stars carry over, while the 35-cell board has its own records.
 
 ### Memory Relay

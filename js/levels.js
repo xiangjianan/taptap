@@ -12,7 +12,7 @@ export const LEVELS = [
 ].map((level, index) => ({
   ...level, id: index + 1, initial: 15, bonus: index < 4 ? 5 : 4,
   cap: index < 4 ? 30 : 25, penalty: Math.min(5, index + 3),
-  hints: Math.min(3, index + 1), comboAwards: index === 0 ? 0 : index === 1 ? 1 : 3
+  hints: Math.min(3, index + 1), comboAwards: index === 0 ? 0 : index === 1 ? 1 : Infinity
 }));
 
 export function targetNumber(level, found, total) {

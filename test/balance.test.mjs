@@ -40,12 +40,68 @@ coins.addCoins(900);
 assert.ok(shop.buy('hint_5').success);
 assert.equal(new ItemManager().getItemCount('hint'), 10);
 assert.equal(coins.getCoins(), 0);
-coins.addCoins(38200);
+store.set('find100.skill_progress', JSON.stringify({ unlockedSkills: ['eagle_eye'], disabled: ['eagle_eye'] }));
+const legacy = new SkillManager();
+assert.equal(legacy.effect('eagle_eye'), 0);
+legacy.toggle('eagle_eye_2');
+assert.equal(new SkillManager().effect('eagle_eye'), 3);
+legacy.reset();
+coins.addCoins(43200);
 assert.equal(skills.unlockSkill('lucky_star_2'), false);
-assert.equal(skills.getAllSkills().length, 17);
+assert.equal(skills.getAllSkills().length, 19);
 for (const skill of skills.getAllSkills()) {
   assert.ok(skills.unlockSkill(skill.id));
   assert.equal(skills.unlockSkill(skill.id), false);
+  if (skill.family === 'combo_coin') {
+    game.initGame(100, 3, 'untimed');
+    for (let n = 1; n <= 55; n++) tap(n);
+    assert.equal(game.comboCoins, { combo_coin_1: 90, combo_coin_2: 300, combo_coin_3: 1000 }[skill.id]);
+  }
+  if (skill.family === 'time_reward') {
+    game.initGame(10, 1, 'timed');
+    const expected = skill.id === 'time_reward_1' ? [11, 11, 9, 9] : [13, 13, 13, 9];
+    expected.forEach((seconds, i) => {
+      game.timeLeft = 4;
+      tap(i + 1);
+      assert.equal(game.timeLeft, seconds);
+    });
+    game.stopTimer();
+  }
+  if (skill.family === 'eagle_eye') {
+    const limit = { eagle_eye_1: 1, eagle_eye_2: 3, eagle_eye_3: 5 }[skill.id];
+    game.initGame(100, 4, 'untimed');
+    for (let n = 1; n <= limit; n++) {
+      game.update(9.9);
+      assert.equal(game.hintedPolygon, null);
+      game.update(0.1);
+      assert.equal(game.hintedPolygon.number, n);
+      tap(n);
+      assert.equal(game.hintedPolygon, null);
+    }
+    game.update(10);
+    assert.equal(game.hintedPolygon, null);
+    assert.equal(game.eyeUses, limit);
+
+    game.initGame(100, 3, 'timed');
+    for (let n = 1; n <= limit; n++) {
+      game.timeLeft = 5.1;
+      game.update(10);
+      assert.equal(game.hintedPolygon, null);
+      game.timeLeft = n === 1 ? 5 : 3.5;
+      game.update(0.01);
+      assert.equal(game.hintedPolygon.number, n);
+      game.update(2);
+      game.update(0.1);
+      assert.equal(game.hintedPolygon, null);
+      assert.equal(game.eyeUses, n);
+      tap(n);
+    }
+    game.timeLeft = 4;
+    game.update(0.1);
+    assert.equal(game.hintedPolygon, null);
+    assert.equal(game.hintsUsed, 0);
+    game.stopTimer();
+  }
 }
 assert.equal(new CoinManager().getCoins(), 0);
 assert.equal(new SkillManager().getInitialTimeBonus(), 5);
@@ -58,7 +114,7 @@ assert.equal(skills.getComboCoinBonus(), 100);
 assert.equal(skills.getErrorTimePenalty(), 2);
 console.log('Store: prices, prerequisites, duplicate purchases, tier effects and persisted switches passed');
 
-for (const [id, n, limit, max] of [[1, 10, 1, 0], [2, 35, 2, 100], [3, 100, 3, 300]]) {
+for (const [id, n, limit, max] of [[1, 10, 1, 0], [2, 35, 2, 100], [3, 100, 3, 1000]]) {
   game.initGame(n, id, 'timed');
   assert.equal(game.timeLeft, 20);
   assert.equal(game.comboManager.comboTimeLimit, 2600);
@@ -76,17 +132,17 @@ for (const [id, n, limit, max] of [[1, 10, 1, 0], [2, 35, 2, 100], [3, 100, 3, 3
   assert.equal(coins.getCoins(), 0, 'Combo awards stay pending until campaign settlement');
 }
 game.initGame(100, 6, 'timed');
-for (const [i, n] of [1, 100, 2].entries()) {
+for (const [i, n] of [1, 100, 2, 99].entries()) {
   game.timeLeft = 4;
   tap(n);
-  assert.equal(game.timeLeft, i < 2 ? 12 : 8);
+  assert.equal(game.timeLeft, i < 3 ? 12 : 8);
 }
 tap(17);
 assert.equal(game.timeLeft, 6);
 assert.equal(game.getComboCount(), 0);
 assert.equal(game.getErrorCount(), 1);
 assert.ok(game.useHint());
-assert.equal(game.hintedPolygon.number, 99);
+assert.equal(game.hintedPolygon.number, 3);
 game.timeLeft = 1;
 tap(17);
 assert.equal(game.gameState, 'failed');
@@ -98,18 +154,20 @@ assert.equal(game.timeLeft, 17);
 console.log('Balance: limited hints, capped timer, rescues, penalties, failure and combo rewards passed');
 
 game.initGame(100, 4, 'untimed');
-for (let n = 1; n <= 3; n++) {
-  game.update(4.9);
-  assert.ok(!game.eye.region);
+for (let n = 1; n <= 5; n++) {
+  game.update(9.9);
+  assert.equal(game.hintedPolygon, null);
   game.pauseTimer();
   game.update(8);
   game.resumeTimer();
   game.update(0.11);
-  const { x, y, w, h } = game.eye.region;
-  const p = game.polygons.find(p => p.number === n).getCenter();
-  assert.ok(p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h);
-  assert.equal(game.hintedPolygon, null);
+  const target = game.hintedPolygon;
+  assert.equal(target.number, n);
+  assert.ok(target.isHinted);
+  assert.ok(game.useHint());
   game.update(2);
+  assert.equal(target.isHinted, false);
+  assert.equal(game.hintedPolygon, null);
   assert.equal(game.eye, null);
   tap(n);
 }
@@ -133,7 +191,7 @@ now += 20001;
 tap(1);
 assert.equal(game.gameState, 'failed', 'No bonus when the timer already expired between ticks');
 game.reset();
-console.log('Eagle eye: pause, region, duration, three uses. Lucky Star: one roll, probabilities and drop caps passed');
+console.log('Eagle eye: pause, exact target, duration, tier limits. Lucky Star: one roll, probabilities and drop caps passed');
 
 const achievements = new AchievementManager();
 achievements.setCoinManager(coins);

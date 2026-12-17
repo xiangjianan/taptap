@@ -59,9 +59,9 @@ export default class GameManager {
     this.comboManager.onComboUpdate = (count, level) => {
       let coinBonus = 0;
       if (count && count % 5 === 0 && this.comboAwards < this.level.comboAwards) {
-        coinBonus = this.skillManager?.getComboCoinBonus() || 0;
+        coinBonus = this.skillManager?.getComboCoinBonus(this.comboAwards) || 0;
         this.comboCoins += coinBonus;
-        this.comboAwards++;
+        if (coinBonus) this.comboAwards++;
       }
       if (this.onComboUpdate) {
         this.onComboUpdate(count, level, coinBonus, this._lastClickCenter);
@@ -134,26 +134,36 @@ export default class GameManager {
   }
 
   scheduleEagleEye() {
-    this.eye = this.eyeUses < 3 && this.skillManager?.effect?.('eagle_eye')
-      ? { elapsed: 0 } : null;
+    const limit = this.skillManager?.effect?.('eagle_eye') || 0;
+    this.eye = this.eyeUses < limit ? { elapsed: 0, active: false } : null;
   }
 
   updateEagleEye(dt) {
     if (!this.eye) return;
     const eye = this.eye;
-    eye.elapsed += dt;
-    if (eye.elapsed >= 7) {
-      this.eye = null;
-    } else if (eye.elapsed >= 5 && !eye.region) {
-      const center = this.polygons.find(p => p.number === this.currentNumber).getCenter();
-      const board = this.getBoardBounds();
-      const w = board.width / 2, h = board.height / 2;
-      eye.region = {
-        x: board.x + (center.x >= board.x + w ? w : 0),
-        y: board.y + (center.y >= board.y + h ? h : 0), w, h
-      };
-      this.eyeUses++;
+    if (eye.active) {
+      eye.elapsed += dt;
+      if (eye.elapsed >= 2) {
+        this.clearHint();
+        this.eye = null;
+      }
+      return;
     }
+
+    if (this.isTimedMode()) {
+      if (this.timeLeft <= 0 || this.timeLeft > 5) return;
+    } else {
+      eye.elapsed += dt;
+      if (eye.elapsed < 10) return;
+    }
+
+    const target = this.polygons.find(p => p.number === this.currentNumber);
+    if (!target || this.hintedPolygon) return;
+    this.hintedPolygon = target;
+    target.setHintHighlight(true);
+    eye.active = true;
+    eye.elapsed = 0;
+    this.eyeUses++;
   }
 
   beginShuffle() {
@@ -269,7 +279,7 @@ export default class GameManager {
 
     let timeReward = 0;
     if (this.isTimedMode()) {
-      const rescue = this.timeLeft < 5 && this.rescues < 2 ? this.skillManager?.getTimeBonusPerClick() || 0 : 0;
+      const rescue = this.timeLeft < 5 ? this.skillManager?.getTimeBonusPerClick(this.rescues) || 0 : 0;
       if (rescue) this.rescues++;
       timeReward = this.addTime(this.level.bonus + rescue);
     }
@@ -479,14 +489,6 @@ export default class GameManager {
     for (const polygon of this.polygons) {
       const target = this.memory && polygon.number === this.currentNumber;
       polygon.renderShape(ctx, covered ? MEMORY_COVER : target ? MEMORY_TARGET : null, this.visibleMark(polygon));
-    }
-    if (this.eye?.region && !this.isPaused) {
-      const { x, y, w, h } = this.eye.region;
-      ctx.fillStyle = 'rgba(213, 251, 98, 0.40)';
-      ctx.fillRect(x, y, w, h);
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = '#007969';
-      ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
     }
     this.tapEffects.render(ctx);
     // 再绘制所有文字（顶层），确保文字不被其他图形的线条遮挡
